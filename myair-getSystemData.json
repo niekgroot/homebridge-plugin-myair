@@ -1,0 +1,821 @@
+{
+    "aircons": {
+      "ac1": {
+        "info": {
+          "aaAutoFanModeEnabled": true,
+          "activationCodeStatus": "noCode",
+          "airconErrorCode": "",
+          "cbFWRevMajor": 8,
+          "cbFWRevMinor": 20,
+          "cbType": 1,
+          "climateControlModeEnabled": true,
+          "climateControlModeIsRunning": true,
+          "constant1": 9,
+          "constant2": 7,
+          "constant3": 0,
+          "countDownToOff": 0,
+          "countDownToOn": 0,
+          "dbFWRevMajor": 0,
+          "dbFWRevMinor": 0,
+          "fan": "autoAA",
+          "filterCleanStatus": 0,
+          "freshAirStatus": "none",
+          "mode": "cool",
+          "myAutoModeCurrentSetMode": "cool",
+          "myAutoModeEnabled": false,
+          "myAutoModeIsRunning": false,
+          "myZone": 1,
+          "name": "AC",
+          "noOfConstants": 2,
+          "noOfZones": 9,
+          "quietNightModeIsRunning": false,
+          "rfFWRevMajor": 0,
+          "rfSysID": 14,
+          "setTemp": 24,
+          "state": "on",
+          "uid": "00000",
+          "unitType": 17
+        },
+        "zones": {
+          "z01": {
+            "error": 0,
+            "maxDamper": 100,
+            "measuredTemp": 25.4,
+            "minDamper": 0,
+            "motion": 0,
+            "motionConfig": 1,
+            "name": "Living",
+            "number": 1,
+            "rssi": 40,
+            "setTemp": 25,
+            "state": "open",
+            "tempSensorClash": false,
+            "type": 1,
+            "value": 100
+          },
+          "z02": {
+            "error": 0,
+            "maxDamper": 100,
+            "measuredTemp": 0,
+            "minDamper": 0,
+            "motion": 0,
+            "motionConfig": 1,
+            "name": "Dining",
+            "number": 2,
+            "rssi": 0,
+            "setTemp": 25,
+            "state": "open",
+            "tempSensorClash": false,
+            "type": 0,
+            "value": 90
+          },
+          "z03": {
+            "error": 0,
+            "maxDamper": 100,
+            "measuredTemp": 25.1,
+            "minDamper": 0,
+            "motion": 0,
+            "motionConfig": 1,
+            "name": "Master",
+            "number": 3,
+            "rssi": 44,
+            "setTemp": 25,
+            "state": "open",
+            "tempSensorClash": false,
+            "type": 1,
+            "value": 35
+          },
+          "z04": {
+            "error": 0,
+            "maxDamper": 100,
+            "measuredTemp": 25.2,
+            "minDamper": 0,
+            "motion": 0,
+            "motionConfig": 1,
+            "name": "Bedroom 2",
+            "number": 4,
+            "rssi": 46,
+            "setTemp": 25,
+            "state": "open",
+            "tempSensorClash": false,
+            "type": 1,
+            "value": 40
+          },
+          "z05": {
+            "error": 0,
+            "maxDamper": 100,
+            "measuredTemp": 25.5,
+            "minDamper": 0,
+            "motion": 0,
+            "motionConfig": 1,
+            "name": "Bedroom 3",
+            "number": 5,
+            "rssi": 55,
+            "setTemp": 24,
+            "state": "close",
+            "tempSensorClash": false,
+            "type": 1,
+            "value": 100
+          },
+          "z06": {
+            "error": 0,
+            "maxDamper": 100,
+            "measuredTemp": 25.8,
+            "minDamper": 0,
+            "motion": 0,
+            "motionConfig": 1,
+            "name": "Bedroom 4",
+            "number": 6,
+            "rssi": 58,
+            "setTemp": 24,
+            "state": "close",
+            "tempSensorClash": false,
+            "type": 1,
+            "value": 100
+          },
+          "z07": {
+            "error": 0,
+            "maxDamper": 100,
+            "measuredTemp": 0,
+            "minDamper": 0,
+            "motion": 0,
+            "motionConfig": 1,
+            "name": "Rumpus",
+            "number": 7,
+            "rssi": 0,
+            "setTemp": 24,
+            "state": "close",
+            "tempSensorClash": false,
+            "type": 0,
+            "value": 90
+          },
+          "z08": {
+            "error": 0,
+            "maxDamper": 100,
+            "measuredTemp": 25,
+            "minDamper": 0,
+            "motion": 0,
+            "motionConfig": 1,
+            "name": "Study",
+            "number": 8,
+            "rssi": 63,
+            "setTemp": 25,
+            "state": "open",
+            "tempSensorClash": false,
+            "type": 1,
+            "value": 5
+          },
+          "z09": {
+            "error": 0,
+            "maxDamper": 100,
+            "measuredTemp": 0,
+            "minDamper": 0,
+            "motion": 0,
+            "motionConfig": 1,
+            "name": "Kitchen",
+            "number": 9,
+            "rssi": 0,
+            "setTemp": 24,
+            "state": "open",
+            "tempSensorClash": false,
+            "type": 0,
+            "value": 100
+          }
+        }
+      }
+    },
+    "myAddOns": {
+      "hueBridges": {},
+      "hueBridgesOrder": []
+    },
+    "myLights": {
+      "groups": {},
+      "groupsOrder": [],
+      "lights": {},
+      "system": {
+        "sunsetTime": "06:40 PM"
+      }
+    },
+    "myMonitors": {
+      "monitors": {},
+      "monitorsOrder": []
+    },
+    "myScenes": {
+      "scenes": {
+        "s10001": {
+          "activeDays": 0,
+          "airconStopTime": 795,
+          "airconStopTimeEnabled": true,
+          "aircons": {
+            "ac1": {
+              "info": {
+                "fan": "autoAA",
+                "freshAirStatus": "none",
+                "mode": "cool",
+                "myZone": 1,
+                "name": "Aircon",
+                "setTemp": 24,
+                "state": "on",
+                "uid": "00000"
+              },
+              "zones": {
+                "z01": {
+                  "motionConfig": 1,
+                  "number": 1,
+                  "setTemp": 25,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z02": {
+                  "motionConfig": 1,
+                  "number": 2,
+                  "setTemp": 25,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 90
+                },
+                "z03": {
+                  "motionConfig": 1,
+                  "number": 3,
+                  "setTemp": 25,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z04": {
+                  "motionConfig": 1,
+                  "number": 4,
+                  "setTemp": 24,
+                  "state": "close",
+                  "tempSensorClash": false,
+                  "value": 5
+                },
+                "z05": {
+                  "motionConfig": 1,
+                  "number": 5,
+                  "setTemp": 24,
+                  "state": "close",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z06": {
+                  "motionConfig": 1,
+                  "number": 6,
+                  "setTemp": 24,
+                  "state": "close",
+                  "tempSensorClash": false,
+                  "value": 75
+                },
+                "z07": {
+                  "motionConfig": 1,
+                  "number": 7,
+                  "setTemp": 24,
+                  "state": "close",
+                  "tempSensorClash": false,
+                  "value": 90
+                },
+                "z08": {
+                  "motionConfig": 1,
+                  "number": 8,
+                  "setTemp": 25,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z09": {
+                  "motionConfig": 1,
+                  "number": 9,
+                  "setTemp": 24,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                }
+              }
+            }
+          },
+          "id": "s10001",
+          "lights": {},
+          "monitors": {},
+          "myTimeEnabled": false,
+          "name": "Upstairs",
+          "sonos": {},
+          "startTime": 675,
+          "summary": "Days this scene will run:\nnone\n\nMyAir:\nAircon: on, mode: cool, fan speed: myfan, 25Â°C\nopen zones:\nLiving*, Dining, Master, Study, Kitchen",
+          "things": {},
+          "timerEnabled": false
+        },
+        "s10002": {
+          "activeDays": 0,
+          "airconStopTime": 795,
+          "airconStopTimeEnabled": true,
+          "aircons": {
+            "ac1": {
+              "info": {
+                "fan": "autoAA",
+                "freshAirStatus": "none",
+                "mode": "cool",
+                "myZone": 8,
+                "name": "Aircon",
+                "setTemp": 24,
+                "state": "on",
+                "uid": "00000"
+              },
+              "zones": {
+                "z01": {
+                  "motionConfig": 1,
+                  "number": 1,
+                  "setTemp": 25,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z02": {
+                  "motionConfig": 1,
+                  "number": 2,
+                  "setTemp": 25,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 90
+                },
+                "z03": {
+                  "motionConfig": 1,
+                  "number": 3,
+                  "setTemp": 24,
+                  "state": "close",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z04": {
+                  "motionConfig": 1,
+                  "number": 4,
+                  "setTemp": 24,
+                  "state": "close",
+                  "tempSensorClash": false,
+                  "value": 5
+                },
+                "z05": {
+                  "motionConfig": 1,
+                  "number": 5,
+                  "setTemp": 24,
+                  "state": "close",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z06": {
+                  "motionConfig": 1,
+                  "number": 6,
+                  "setTemp": 24,
+                  "state": "close",
+                  "tempSensorClash": false,
+                  "value": 75
+                },
+                "z07": {
+                  "motionConfig": 1,
+                  "number": 7,
+                  "setTemp": 24,
+                  "state": "close",
+                  "tempSensorClash": false,
+                  "value": 90
+                },
+                "z08": {
+                  "motionConfig": 1,
+                  "number": 8,
+                  "setTemp": 25,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z09": {
+                  "motionConfig": 1,
+                  "number": 9,
+                  "setTemp": 24,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                }
+              }
+            }
+          },
+          "id": "s10002",
+          "lights": {},
+          "monitors": {},
+          "myTimeEnabled": false,
+          "name": "Working",
+          "sonos": {},
+          "startTime": 675,
+          "summary": "Days this scene will run:\nnone\n\nMyAir:\nAircon: on, mode: cool, fan speed: myfan, 25Â°C\nopen zones:\nLiving, Dining, Study*, Kitchen",
+          "things": {},
+          "timerEnabled": false
+        },
+        "s10003": {
+          "activeDays": 0,
+          "airconStopTime": 1200,
+          "airconStopTimeEnabled": true,
+          "aircons": {
+            "ac1": {
+              "info": {
+                "fan": "autoAA",
+                "freshAirStatus": "none",
+                "mode": "dry",
+                "myZone": 8,
+                "name": "Aircon",
+                "setTemp": 24,
+                "state": "on",
+                "uid": "00000"
+              },
+              "zones": {
+                "z01": {
+                  "motionConfig": 1,
+                  "number": 1,
+                  "setTemp": 24,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z02": {
+                  "motionConfig": 1,
+                  "number": 2,
+                  "setTemp": 25,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 90
+                },
+                "z03": {
+                  "motionConfig": 1,
+                  "number": 3,
+                  "setTemp": 24,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z04": {
+                  "motionConfig": 1,
+                  "number": 4,
+                  "setTemp": 24,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 5
+                },
+                "z05": {
+                  "motionConfig": 1,
+                  "number": 5,
+                  "setTemp": 24,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 5
+                },
+                "z06": {
+                  "motionConfig": 1,
+                  "number": 6,
+                  "setTemp": 24,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 35
+                },
+                "z07": {
+                  "motionConfig": 1,
+                  "number": 7,
+                  "setTemp": 24,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 90
+                },
+                "z08": {
+                  "motionConfig": 1,
+                  "number": 8,
+                  "setTemp": 24,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z09": {
+                  "motionConfig": 1,
+                  "number": 9,
+                  "setTemp": 24,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                }
+              }
+            }
+          },
+          "id": "s10003",
+          "lights": {},
+          "monitors": {},
+          "myTimeEnabled": false,
+          "name": "Dehumidify",
+          "startTime": 1080,
+          "summary": "Days this scene will run:\nnone\n\nMyAir:\nAircon: on, mode: dry, fan speed: myfan, 24Â°C\nopen zones:\nLiving, Dining, Master, Bedroom 2, Bedroom 3, Bedroom 4, Rumpus, Study*, Kitchen",
+          "things": {},
+          "timerEnabled": false
+        },
+        "s10004": {
+          "activeDays": 0,
+          "airconStopTime": 1050,
+          "airconStopTimeEnabled": true,
+          "aircons": {
+            "ac1": {
+              "info": {
+                "fan": "autoAA",
+                "freshAirStatus": "none",
+                "mode": "cool",
+                "myZone": 8,
+                "name": "Aircon",
+                "setTemp": 24,
+                "state": "on",
+                "uid": "00000"
+              },
+              "zones": {
+                "z01": {
+                  "motionConfig": 1,
+                  "number": 1,
+                  "setTemp": 25,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z02": {
+                  "motionConfig": 1,
+                  "number": 2,
+                  "setTemp": 25,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 90
+                },
+                "z03": {
+                  "motionConfig": 1,
+                  "number": 3,
+                  "setTemp": 25,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z04": {
+                  "motionConfig": 1,
+                  "number": 4,
+                  "setTemp": 25,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 40
+                },
+                "z05": {
+                  "motionConfig": 1,
+                  "number": 5,
+                  "setTemp": 25,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 70
+                },
+                "z06": {
+                  "motionConfig": 1,
+                  "number": 6,
+                  "setTemp": 25,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z07": {
+                  "motionConfig": 1,
+                  "number": 7,
+                  "setTemp": 24,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 90
+                },
+                "z08": {
+                  "motionConfig": 1,
+                  "number": 8,
+                  "setTemp": 25,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z09": {
+                  "motionConfig": 1,
+                  "number": 9,
+                  "setTemp": 24,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                }
+              }
+            }
+          },
+          "id": "s10004",
+          "lights": {},
+          "monitors": {},
+          "myTimeEnabled": false,
+          "name": "Whole House",
+          "sonos": {},
+          "startTime": 930,
+          "summary": "Days this scene will run:\nnone\n\nMyAir:\nAircon: on, mode: cool, fan speed: myfan, 25Â°C\nopen zones:\nLiving, Dining, Master, Bedroom 2, Bedroom 3, Bedroom 4, Rumpus, Study*, Kitchen",
+          "things": {},
+          "timerEnabled": false
+        },
+        "s10005": {
+          "activeDays": 0,
+          "airconStopTime": 1275,
+          "airconStopTimeEnabled": true,
+          "aircons": {
+            "ac1": {
+              "info": {
+                "fan": "autoAA",
+                "freshAirStatus": "none",
+                "mode": "cool",
+                "myZone": 3,
+                "name": "AC",
+                "setTemp": 24,
+                "state": "on",
+                "uid": "00000"
+              },
+              "zones": {
+                "z01": {
+                  "motionConfig": 1,
+                  "number": 1,
+                  "setTemp": 23,
+                  "state": "close",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z02": {
+                  "motionConfig": 1,
+                  "number": 2,
+                  "setTemp": 25,
+                  "state": "close",
+                  "tempSensorClash": false,
+                  "value": 90
+                },
+                "z03": {
+                  "motionConfig": 1,
+                  "number": 3,
+                  "setTemp": 23,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z04": {
+                  "motionConfig": 1,
+                  "number": 4,
+                  "setTemp": 23,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 85
+                },
+                "z05": {
+                  "motionConfig": 1,
+                  "number": 5,
+                  "setTemp": 23,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z06": {
+                  "motionConfig": 1,
+                  "number": 6,
+                  "setTemp": 23,
+                  "state": "open",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z07": {
+                  "motionConfig": 1,
+                  "number": 7,
+                  "setTemp": 24,
+                  "state": "close",
+                  "tempSensorClash": false,
+                  "value": 90
+                },
+                "z08": {
+                  "motionConfig": 1,
+                  "number": 8,
+                  "setTemp": 23,
+                  "state": "close",
+                  "tempSensorClash": false,
+                  "value": 100
+                },
+                "z09": {
+                  "motionConfig": 1,
+                  "number": 9,
+                  "setTemp": 24,
+                  "state": "close",
+                  "tempSensorClash": false,
+                  "value": 100
+                }
+              }
+            }
+          },
+          "id": "s10005",
+          "lights": {},
+          "monitors": {},
+          "myTimeEnabled": false,
+          "name": "Sleep",
+          "sonos": {},
+          "startTime": 1155,
+          "summary": "Days this scene will run:\nnone\n\nMyAir:\nAircon: on, mode: cool, fan speed: myfan, 23Â°C\nopen zones:\nMaster*, Bedroom 2, Bedroom 3, Bedroom 4",
+          "things": {},
+          "timerEnabled": false
+        }
+      },
+      "scenesOrder": [
+        "s10001",
+        "s10002",
+        "s10003",
+        "s10004",
+        "s10005"
+      ]
+    },
+    "mySensors": {
+      "sensors": {},
+      "sensorsOrder": []
+    },
+    "myThings": {
+      "groups": {},
+      "groupsOrder": [],
+      "system": {},
+      "things": {}
+    },
+    "snapshots": {},
+    "system": {
+      "aaServiceRev": "14.116",
+      "allTspErrorCodes": {},
+      "backupId": "00000000-0000-0000-0000-000000000000",
+      "country": "Australia",
+      "dealerPhoneNumber": "0000000000",
+      "deviceIds": [
+        "exampleDeviceId01",
+        "exampleDeviceId02",
+        "exampleDeviceId03",
+        "exampleDeviceId04",
+        "exampleDeviceId05",
+        "exampleDeviceId06",
+        "exampleDeviceId07",
+        "exampleDeviceId08",
+        "exampleDeviceId09"
+      ],
+      "deviceIdsV2": {
+        "exampleDeviceId05": "example-push-token-05",
+        "exampleDeviceId09": "example-push-token-09",
+        "exampleDeviceId04": "example-push-token-04",
+        "exampleDeviceId07": "example-push-token-07",
+        "exampleDeviceId02": "example-push-token-02",
+        "exampleDeviceId08": "example-push-token-08",
+        "exampleDeviceId01": "example-push-token-01",
+        "exampleDeviceId03": "example-push-token-03",
+        "exampleDeviceId06": "example-push-token-06"
+      },
+      "deviceNames": {
+        "exampleDeviceId05": "",
+        "exampleDeviceId09": "",
+        "exampleDeviceId04": "",
+        "exampleDeviceId07": "",
+        "exampleDeviceId02": "iPhone 2",
+        "exampleDeviceId01": "iPhone 1",
+        "exampleDeviceId08": "iPhone 8",
+        "exampleDeviceId03": "",
+        "exampleDeviceId06": ""
+      },
+      "deviceNotificationVersion": {
+        "exampleDeviceId05": "V2",
+        "exampleDeviceId09": "V2",
+        "exampleDeviceId04": "V2",
+        "exampleDeviceId07": "V2",
+        "exampleDeviceId02": "V3",
+        "exampleDeviceId01": "V3",
+        "exampleDeviceId08": "V3",
+        "exampleDeviceId03": "V2",
+        "exampleDeviceId06": "V2"
+      },
+      "drawLightsTab": false,
+      "drawThingsTab": false,
+      "garageDoorReminderWaitTime": 2,
+      "garageDoorSecurityPinEnabled": true,
+      "hasAircons": true,
+      "hasLights": false,
+      "hasLocks": false,
+      "hasSensors": false,
+      "hasThings": false,
+      "hasThingsBOG": false,
+      "hasThingsLight": false,
+      "latitude": 0.0,
+      "lockDoorReminderWaitTime": 2,
+      "logoPIN": "1234",
+      "longitude": 0.0,
+      "membershipStatus": "NotAMember",
+      "mid": "00000",
+      "myAppRev": "15.1220",
+      "name": "MyPlace",
+      "needsUpdate": false,
+      "noOfAircons": 1,
+      "noOfSnapshots": 0,
+      "postCode": "0000",
+      "remoteAccessPairingEnabled": true,
+      "rid": "exampleRemoteId",
+      "showMeasuredTemp": true,
+      "sysType": "MyAir5",
+      "tspErrorCode": "noError",
+      "tspIp": "10.0.0.10",
+      "tspModel": "PIC8GS8",
+      "versions": {}
+    }
+  }
