@@ -1,3 +1,5 @@
+# homebridge-plugin-myair
+
 Original research;
 https://community.hubitat.com/t/smart-air-conditioning-system-myair-by-advantage-air/25128/2
 
