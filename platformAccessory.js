@@ -254,7 +254,7 @@ class MyAirPlugin {
             const service = this.accessory.getServiceById(this.Service.Switch, subtype)
                 || this.accessory.addService(this.Service.Switch, name, subtype);
             service.getCharacteristic(this.Characteristic.On)
-                .onGet(() => this.myAir.getSystemState() && this.myAir.getSystemMode() === mode)
+                .onGet(() => this.myAir.getSystemMode() === mode)
                 .onSet(value => {
                     if (value) this.myAir.setSystemMode(mode);
                 });
@@ -271,22 +271,22 @@ class MyAirPlugin {
 
     updateSystemModeIndicators(mode, systemState) {
         const systemOn = systemState === 'on';
-        this.service.updateCharacteristic(this.Characteristic.On, !systemOn);
+        this.service.updateCharacteristic(this.Characteristic.On, systemOn);
 
         for (const systemMode of this.systemModeServices) {
             systemMode.service.updateCharacteristic(
                 this.Characteristic.On,
-                systemOn && systemMode.mode === mode
+                systemMode.mode === mode
             );
         }
     }
 
     handleOnGet() {
-        return !this.myAir.getSystemState();
+        return this.myAir.getSystemState();
     }
 
     handleOnSet(value) {
-        this.myAir.setSystemState(!value);
+        this.myAir.setSystemState(value);
     }
 }
 

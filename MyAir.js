@@ -310,12 +310,8 @@ class MyAir extends EventEmitter {
         }
 
         console.log(`MyAir Setting system mode (${mode})`);
-        const info = { mode };
-        if (this.state.aircons['ac1'].info.state !== 'on') {
-            info.state = 'on';
-        }
-        this.emit('SystemMode', mode, 'on');
-        this.setAPI(JSON.stringify({ ac1: { info } }));
+        this.emit('SystemMode', mode, this.state.aircons['ac1'].info.state);
+        this.setAPI(JSON.stringify({ ac1: { info: { mode } } }));
     }
 
     setSystemState(state) {
