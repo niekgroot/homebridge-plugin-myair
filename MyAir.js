@@ -351,20 +351,36 @@ class MyAir extends EventEmitter {
 
         console.log(`MyAir Setting open/close state for zone ${this.zonestr(zone)} (${state})`);
 
-        if (state) {
-            /*
-            if (this.state.aircons['ac1'].info.state != 'on') {
-                this.setAPI(`{"ac1":{"info":{"state":"on"}}}`);
-            }
-            */
+        const info = {};
+        const zoneState = {};
 
+        if (state) {
+            if (this.state.aircons['ac1'].info.state !== 'on') {
+                info.state = 'on';
+            }
             if (this.state.aircons['ac1'].zones[zone].state != 'open') {
-                this.setAPI(`{"ac1":{"zones":{"${zone}":{"state":"open"}}}}`);
+                zoneState.state = 'open';
             }
         } else {
-            if (this.state.aircons['ac1'].zones[zone].state != 'close') {
-                this.setAPI(`{"ac1":{"zones":{"${zone}":{"state":"close"}}}}`);
+            const allZonesOff = Object.entries(this.state.aircons['ac1'].zones)
+                .every(([zoneId, zoneInfo]) => zoneId === zone || zoneInfo.state === 'close');
+            if (allZonesOff) {
+                info.state = 'off';
             }
+            if (this.state.aircons['ac1'].zones[zone].state != 'close') {
+                zoneState.state = 'close';
+            }
+        }
+
+        const changes = { ac1: {} };
+        if (Object.keys(info).length > 0) {
+            changes.ac1.info = info;
+        }
+        if (Object.keys(zoneState).length > 0) {
+            changes.ac1.zones = { [zone]: zoneState };
+        }
+        if (Object.keys(changes.ac1).length > 0) {
+            this.setAPI(JSON.stringify(changes));
         }
     }
 
