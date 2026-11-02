@@ -55,7 +55,7 @@ class MyAirZoneThermostatPlugin {
                 })
                 .on('SetTemp', (zone, temperature) => {
                     if ((zone == this.zone) && temperature) {
-                        this.thermostatService.updateCharacteristic(this.Characteristic.CurrentTemperature, this.handleTargetTemperatureGet());
+                        this.thermostatService.updateCharacteristic(this.Characteristic.TargetTemperature, this.handleTargetTemperatureGet());
                     }
                 })
         }

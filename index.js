@@ -1,5 +1,5 @@
 const { MyAir } = require('./MyAir.js');
-const myAir = new MyAir('http://172.16.1.30:2025');
+const myAir = new MyAir('http://172.16.3.30:2025');
 
 const platformAccessory = require("./platformAccessory.js");
 
