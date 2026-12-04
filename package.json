@@ -1,0 +1,15 @@
+{
+  "name": "homebridge-plugin-myair",
+  "version": "1.0.1",
+  "description": "Homebridge plugin for Advantage Air MyAir systems",
+  "main": "index.js",
+  "keywords": [
+    "homebridge-plugin"
+  ],
+  "engines": {
+    "homebridge": ">=1.0.0"
+  },
+  "dependencies": {
+    "@homebridge/plugin-ui-utils": "^1.0.3"
+  }
+}

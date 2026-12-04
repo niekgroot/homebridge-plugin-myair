@@ -1,0 +1,27 @@
+<div class="container-fluid">
+  <h2>MyAir Configuration</h2>
+  <p>Set the address of the MyAir touchscreen, save it, or fetch the system data to verify the connection.</p>
+
+  <div class="mb-3">
+    <label class="form-label" for="ip-address">MyAir IP address or hostname</label>
+    <input class="form-control" id="ip-address" type="text" autocomplete="off" required>
+    <div class="form-text">The plugin connects over HTTP on port 2025.</div>
+  </div>
+
+  <div class="mb-3">
+    <button class="btn btn-primary me-2" id="save-config" type="button">Save address</button>
+    <button class="btn btn-secondary" id="fetch-data" type="button">Fetch system data</button>
+  </div>
+
+  <div class="mb-3">
+    <label class="form-label" for="request-status">Status</label>
+    <div class="form-control" id="request-status" role="status" aria-live="polite">Ready.</div>
+  </div>
+
+  <div class="mb-3">
+    <label class="form-label" for="system-data">Device Info (/getSystemData)</label>
+    <textarea class="form-control font-monospace" id="system-data" rows="20" readonly
+      placeholder="Fetch system data to display the MyAir response here."></textarea>
+  </div>
+</div>
+<script src="app.js"></script>

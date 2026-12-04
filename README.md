@@ -8,7 +8,7 @@ This plugin connects Homebridge to an Advantage Air MyAir system through the wal
 
 Add **MyAirHomebridgePlugin** as a platform in Homebridge. Set the **MyAir IP address or hostname** in the Homebridge Config UI for this platform. The plugin connects to the MyAir API on port `2025`; the default is `172.16.3.30`. A stable address for the touchscreen is recommended.
 
-The UI field is defined in `config.schema.json`. When installing this plugin as a static module, copy this file alongside the JavaScript files so Homebridge UI can show the configuration field.
+The custom UI lets you save the address and fetch `/getSystemData` from the address currently in the field. The returned JSON is shown in a read-only text box to help verify connectivity and system data. Saving an address updates Homebridge configuration; restart Homebridge for the running plugin to use it.
 
 ### Accessories and controls
 
@@ -114,7 +114,9 @@ i) MyZone - temperature control can be setup by the installer on most units in t
 If MyZone is enabled, one zone must be set as the MyZone, this zone cannot be closed and is fixed at 100% open all the time. The MyZone can only be set to a zone with a temperature sensor
 
 # Push to HomeBridge as static Node.js module
-homebridge-plugin-myair % scp *.js config.schema.json user@homebridge-host:/home/user/homebridge/data/homebridge/node_modules_static/homebridge-plugin-myair/
+% rsync -avz --exclude='.git' --exclude='node_modules' --exclude='.DS_Store' homebridge-plugin-myair homebridge-host:/home/user/homebridge/data/homebridge/node_modules_static/homebridge-plugin-myair/
+
+$ npm ci --omit-dev
 
 # Device response example
 curl http://10.0.0.10:2025/getSystemData > myair-getSystemData.json
