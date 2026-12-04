@@ -362,6 +362,27 @@ class MyAir extends EventEmitter {
                 zoneState.state = 'open';
             }
         } else {
+            const aircon = this.state.aircons['ac1'];
+            const zones = aircon.zones;
+            const currentZoneNumber = Number(zones[zone].number ?? zone.match(/\d+/)?.[0]);
+            if (Number(aircon.info.myZone) === currentZoneNumber) {
+                const replacement = Object.entries(zones).find(([zoneId, zoneInfo]) =>
+                    zoneId !== zone &&
+                    zoneInfo.type > 0 &&
+                    zoneInfo.state === 'open' &&
+                    Number.isFinite(zoneInfo.measuredTemp) &&
+                    zoneInfo.measuredTemp > 0
+                );
+
+                if (replacement) {
+                    const [replacementId, replacementInfo] = replacement;
+                    info.myZone = Number(replacementInfo.number ?? replacementId.match(/\d+/)?.[0]);
+                    console.log(`MyAir Replacing master zone ${currentZoneNumber} with zone ${info.myZone} before closing it`);
+                } else {
+                    console.warn(`MyAir Could not replace master zone ${currentZoneNumber}; no other active temperature-controlled zone has a valid measured temperature`);
+                }
+            }
+
             const allZonesOff = Object.entries(this.state.aircons['ac1'].zones)
                 .every(([zoneId, zoneInfo]) => zoneId === zone || zoneInfo.state === 'close');
             if (allZonesOff) {

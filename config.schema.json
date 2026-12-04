@@ -1,0 +1,17 @@
+{
+  "pluginAlias": "MyAirHomebridgePlugin",
+  "pluginType": "platform",
+  "singular": true,
+  "schema": {
+    "type": "object",
+    "properties": {
+      "ipAddress": {
+        "title": "MyAir IP address or hostname",
+        "type": "string",
+        "default": "172.16.3.30",
+        "description": "Address of the MyAir wall-mounted touchscreen. The API uses port 2025."
+      }
+    },
+    "required": ["ipAddress"]
+  }
+}

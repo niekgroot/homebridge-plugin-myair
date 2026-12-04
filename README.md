@@ -1,5 +1,24 @@
 # homebridge-plugin-myair
 
+## Homebridge plugin
+
+This plugin connects Homebridge to an Advantage Air MyAir system through the wall-mounted touchscreen's HTTP API.
+
+### Configuration
+
+Add **MyAirHomebridgePlugin** as a platform in Homebridge. Set the **MyAir IP address or hostname** in the Homebridge Config UI for this platform. The plugin connects to the MyAir API on port `2025`; the default is `172.16.3.30`. A stable address for the touchscreen is recommended.
+
+The UI field is defined in `config.schema.json`. When installing this plugin as a static module, copy this file alongside the JavaScript files so Homebridge UI can show the configuration field.
+
+### Accessories and controls
+
+- The system accessory provides an on/off switch and separate switches for Heat, Cool, Dry, and MyAuto modes.
+- Zones with temperature control are exposed as thermostats, with current temperature, target temperature, and heating/cooling controls.
+- Other zones are exposed as fans. The On control opens or closes the zone, and Rotation Speed controls its airflow.
+- Turning on a zone also turns on the system. Turning off the last open zone turns off the system. If the zone being closed is the active MyZone, the plugin attempts to select another open temperature-controlled zone with a valid measured temperature first.
+
+The plugin currently controls the first air conditioner (`ac1`). Changes are grouped and sent after a short debounce; status is read at startup, at most once every three seconds, and periodically in the background.
+
 # MyAir API
 
 API Documentation for MyAir from their proboards:
@@ -95,7 +114,7 @@ i) MyZone - temperature control can be setup by the installer on most units in t
 If MyZone is enabled, one zone must be set as the MyZone, this zone cannot be closed and is fixed at 100% open all the time. The MyZone can only be set to a zone with a temperature sensor
 
 # Push to HomeBridge as static Node.js module
-homebridge-plugin-myair % scp *.js user@homebridge-host:/home/user/homebridge/data/homebridge/node_modules_static/homebridge-plugin-myair/
+homebridge-plugin-myair % scp *.js config.schema.json user@homebridge-host:/home/user/homebridge/data/homebridge/node_modules_static/homebridge-plugin-myair/
 
 # Device response example
 curl http://10.0.0.10:2025/getSystemData > myair-getSystemData.json
