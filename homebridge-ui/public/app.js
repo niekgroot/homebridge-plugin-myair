@@ -1,5 +1,6 @@
 const PLATFORM_NAME = 'MyAirHomebridgePlugin';
 const DEFAULT_ADDRESS = '172.16.3.30';
+const DEFAULT_NAME = 'MyAir'; // shown as the log prefix
 
 const addressInput = document.getElementById('ip-address');
 const saveButton = document.getElementById('save-config');
@@ -38,7 +39,7 @@ saveButton.addEventListener('click', async () => {
         const configs = await homebridge.getPluginConfig();
         let config = configs.find(entry => entry.platform === PLATFORM_NAME);
         if (!config) {
-            config = { platform: PLATFORM_NAME };
+            config = { platform: PLATFORM_NAME, name: DEFAULT_NAME };
             configs.push(config);
         }
         config.ipAddress = ipAddress;
