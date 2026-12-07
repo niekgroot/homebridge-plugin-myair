@@ -114,9 +114,15 @@ i) MyZone - temperature control can be setup by the installer on most units in t
 If MyZone is enabled, one zone must be set as the MyZone, this zone cannot be closed and is fixed at 100% open all the time. The MyZone can only be set to a zone with a temperature sensor
 
 # Push to HomeBridge as static Node.js module
-% rsync -avz --exclude='.git' --exclude='node_modules' --exclude='.DS_Store' homebridge-plugin-myair homebridge-host:/home/user/homebridge/data/homebridge/node_modules_static/homebridge-plugin-myair/
+Run from inside the repository folder. The `./` source copies the folder's contents; without the trailing slash rsync would create a nested `homebridge-plugin-myair/` folder on the server. Add `-n` for a dry run first.
 
-$ npm ci --omit-dev
+homebridge-plugin-myair % rsync -avz --exclude='.git' --exclude='node_modules' --exclude='.DS_Store' ./ homebridge-host:/home/user/homebridge/data/homebridge/node_modules_static/homebridge-plugin-myair/
+
+If `package.json` or `package-lock.json` changed, install dependencies on the server:
+
+$ cd /home/user/homebridge/data/homebridge/node_modules_static/homebridge-plugin-myair && npm ci --omit=dev
+
+Then restart Homebridge.
 
 # Device response example
 curl http://10.0.0.10:2025/getSystemData > myair-getSystemData.json
