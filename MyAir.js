@@ -24,6 +24,7 @@ class MyAir extends EventEmitter {
         this.pendingChangesTimer;
         this.sent;                      // changes sent less than SEND_INTERVAL ago
         this.holdTimer;
+        this.sending = false;
         this.pollTimer;
         this.backgroundPollTimer;
         this.pollPending = false;
@@ -245,6 +246,39 @@ class MyAir extends EventEmitter {
         return result;
     }
 
+    // Read the status now rather than waiting for the poll interval.
+    async pollNow() {
+        while (this.pollInFlight) {
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        this.lastPollAt = undefined;
+        await this.getAPI();
+    }
+
+    // Leave out requested system on/off, mode, MyZone, setpoints and airflow that
+    // MyAir already has: only what is necessary is actioned. Sending e.g. "on"
+    // while the system is already on makes MyAir re-evaluate its constant zones
+    // and close one that was requested open. Zone open/close states are kept, as
+    // a zone open/close change sends every zone's state (see withFullZoneState).
+    withoutUnchanged(changes) {
+        const aircon = this.state.aircons['ac1'];
+        const result = structuredClone(changes);
+        const info = result.ac1?.info ?? {};
+        for (const key of Object.keys(info)) {
+            if (this.sameValue(info[key], aircon.info[key])) delete info[key];
+        }
+        for (const [zoneId, zone] of Object.entries(result.ac1?.zones ?? {})) {
+            for (const key of ['setTemp', 'value']) {
+                if (key in zone && this.sameValue(zone[key], aircon.zones[zoneId]?.[key])) delete zone[key];
+            }
+            if (Object.keys(zone).length === 0) delete result.ac1.zones[zoneId];
+        }
+        if (result.ac1?.info && Object.keys(result.ac1.info).length === 0) delete result.ac1.info;
+        if (result.ac1?.zones && Object.keys(result.ac1.zones).length === 0) delete result.ac1.zones;
+        if (result.ac1 && Object.keys(result.ac1).length === 0) delete result.ac1;
+        return result;
+    }
+
     // MyAir acknowledges a change straight away but takes a while to apply it, and
     // a change sent in the meantime can be overridden by the earlier one. So
     // changes are sent at most once every SEND_INTERVAL; changes made in between
@@ -252,7 +286,7 @@ class MyAir extends EventEmitter {
     // not to be actionable (and resending would only wear the zone motors).
     flushChanges() {
         if (Object.keys(this.pendingChanges).length === 0) return;
-        if (this.holdTimer) {
+        if (this.holdTimer || this.sending) {
             this.log.debug('Holding queued changes until MyAir has had time to apply the previous ones');
             return;
         }
@@ -260,8 +294,20 @@ class MyAir extends EventEmitter {
     }
 
     async sendChanges() {
-        const changes = this.pendingChanges;
+        this.sending = true;
+        if (this.lastPollAt === undefined || Date.now() - this.lastPollAt > this.POLL_INTERVAL) {
+            await this.pollNow(); // compare against the current state, not a stale one
+        }
+
+        const changes = this.withoutUnchanged(this.pendingChanges);
         this.pendingChanges = {};
+        this.sending = false;
+        if (Object.keys(changes).length === 0) {
+            this.log.info('Nothing to send; MyAir already has the requested values');
+            this.refreshAccessories();
+            return;
+        }
+
         this.sent = changes;
         this.holdTimer = setTimeout(() => this.endHold(), this.SEND_INTERVAL);
 
@@ -284,11 +330,7 @@ class MyAir extends EventEmitter {
     // After SEND_INTERVAL: read the status, log whether MyAir applied the sent
     // changes, show the actual state in HomeKit, and send any queued changes.
     async endHold() {
-        while (this.pollInFlight) {
-            await new Promise(resolve => setTimeout(resolve, 100));
-        }
-        this.lastPollAt = undefined; // read now rather than waiting for the poll interval
-        await this.getAPI();
+        await this.pollNow();
 
         const unapplied = this.findUnapplied(this.sent, this.state.aircons);
         if (Object.keys(unapplied).length === 0) {
