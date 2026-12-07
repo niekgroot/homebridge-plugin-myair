@@ -1,8 +1,15 @@
 const EventEmitter = require('events');
 
 class MyAir extends EventEmitter {
-    constructor(url) {
+    constructor(url, log) {
         super();
+        // Homebridge logger: adds timestamp and plugin prefix; debug only shows in debug mode
+        this.log = log ?? {
+            info: (...args) => console.log(...args),
+            warn: (...args) => console.warn(...args),
+            error: (...args) => console.error(...args),
+            debug: () => {},
+        };
         this.HTTP_TIMEOUT = 3000;
         this.FETCH_RETRIES = 2;
         this.CHANGE_DEBOUNCE = 3000;
@@ -23,6 +30,7 @@ class MyAir extends EventEmitter {
         this.changeVersion = 0;
         this.initialised;
         this.lastPollAt;
+        this.connected;
 
         this.getAPI();
         this.backgroundPollTimer = setInterval(() => this.getAPI(), this.BACKGROUND_POLL_INTERVAL);
@@ -49,7 +57,7 @@ class MyAir extends EventEmitter {
                     throw err;
                 }
 
-                console.log(`MyAir request ${timedOut ? 'timed out' : 'failed'}; retrying (${attempt + 1}/${this.FETCH_RETRIES})`);
+                this.log.debug(`Request ${timedOut ? 'timed out' : 'failed'}; retrying (${attempt + 1}/${this.FETCH_RETRIES})`);
             }
             finally {
                 clearTimeout(timeout);
@@ -79,36 +87,59 @@ class MyAir extends EventEmitter {
         this.pollInFlight = true;
 
         try {
-            console.log('MyAir Polling for status...');
+            this.log.debug('Polling for status');
 
             const { response: res, data } = await this.fetchJsonWithRetry(this.url + '/getSystemData');
             if (res.ok) {
                 if (data.aircons?.['ac1']?.info) { // Valid JSON result
                     this.statePrevious = this.state;
                     this.state = data;
+                    this.reportConnected();
 
                     if (!this.initialised) {
                         this.initialised = true;
+                        const info = data.aircons['ac1'].info;
+                        this.log.info(`Connected to MyAir at ${this.url} (${Object.keys(data.aircons['ac1'].zones ?? {}).length} zones, system ${info.state}, mode ${info.mode})`);
                         this.emit('Initialised');
                     } else {
                         this.emitUpdates();
                     }
+                } else {
+                    this.reportDisconnected('the response is not valid MyAir system data');
                 }
             } else {
-                console.error(`MyAir status request failed with HTTP ${res.status}`);
+                this.reportDisconnected(`HTTP ${res.status}`);
             }
         }
         catch (err) {
-            if (err.name === "TimeoutError" || err.name === "AbortError") {
-                console.log("MyAir Operation timed out");
-            } else {
-                console.error(err);
-            }
+            this.reportDisconnected(this.describeError(err));
         }
         finally {
             this.pollInFlight = false;
             this.schedulePoll();
         }
+    }
+
+    // Log a lost connection once, and its recovery, instead of every failed poll.
+    reportDisconnected(reason) {
+        if (this.connected !== false) {
+            this.log.warn(`Cannot reach MyAir at ${this.url} (${reason}); will keep retrying`);
+        } else {
+            this.log.debug(`MyAir still unreachable (${reason})`);
+        }
+        this.connected = false;
+    }
+
+    reportConnected() {
+        if (this.connected === false) {
+            this.log.info(`Connection to MyAir at ${this.url} restored`);
+        }
+        this.connected = true;
+    }
+
+    describeError(err) {
+        if (err.name === 'TimeoutError' || err.name === 'AbortError') return 'timed out';
+        return err.cause?.code ?? err.message;
     }
 
     schedulePoll() {
@@ -128,7 +159,7 @@ class MyAir extends EventEmitter {
             changes = JSON.parse(req);
         }
         catch (err) {
-            console.error('MyAir could not cache an invalid update request', err);
+            this.log.error(`Could not queue an invalid update request: ${err.message}`);
             return;
         }
 
@@ -199,7 +230,7 @@ class MyAir extends EventEmitter {
 
         const req = JSON.stringify(this.withFullZoneState(changes));
         try {
-            console.log(`MyAir Making request: ${req}`);
+            this.log.debug(`Sending ${req}`);
 
             const { response: res, data } = await this.fetchJsonWithRetry(this.url + '/setAircon?json=' + req);
             if (res.ok) {
@@ -211,16 +242,15 @@ class MyAir extends EventEmitter {
                         }
                     }, this.STATUS_SYNC_DELAY);
                 }
+                if (!data.ack) {
+                    this.log.warn(`MyAir did not acknowledge the change: ${req}`);
+                }
             } else {
-                console.error(`MyAir update request failed with HTTP ${res.status}`);
+                this.log.error(`Could not send change to MyAir (HTTP ${res.status}): ${req}`);
             }
         }
         catch (err) {
-            if (err.name === "TimeoutError" || err.name === "AbortError") {
-                console.log("MyAir Operation timed out");
-            } else {
-                console.error(err);
-            }
+            this.log.error(`Could not send change to MyAir (${this.describeError(err)}): ${req}`);
         }
     }
 
@@ -229,6 +259,12 @@ class MyAir extends EventEmitter {
         const previousMode = this.statePrevious.aircons['ac1'].info.mode;
         const systemState = this.state.aircons['ac1'].info.state;
         const previousSystemState = this.statePrevious.aircons['ac1'].info.state;
+        if (systemState !== previousSystemState) {
+            this.log.info(`MyAir reports system ${systemState}`);
+        }
+        if (mode !== previousMode) {
+            this.log.info(`MyAir reports mode ${mode}`);
+        }
         if (mode !== previousMode || systemState !== previousSystemState) {
             this.emit('SystemMode', mode, systemState);
         }
@@ -240,7 +276,6 @@ class MyAir extends EventEmitter {
                 const statePrevious = this.statePrevious.aircons['ac1'].info.state;
 
                 if (state != statePrevious) {
-                    console.log(`MyAir Emitting mode update for zone ${this.zonestr(zone)} because of system on/off change (${state})`);
                     this.emit('Mode', zone, this.getMode(zone, false));
                 }
             }
@@ -250,7 +285,6 @@ class MyAir extends EventEmitter {
                 const statePrevious = this.statePrevious.aircons['ac1'].info.mode;
 
                 if (state != statePrevious) {
-                    console.log(`MyAir Emitting mode update for zone ${this.zonestr(zone)} because of system mode change (${state})`);
                     this.emit('Mode', zone, this.getMode(zone, false));
                 }
             }
@@ -260,7 +294,7 @@ class MyAir extends EventEmitter {
                 const statePrevious = this.statePrevious.aircons?.['ac1']?.zones?.[zone]?.state;
 
                 if (state != statePrevious) {
-                    console.log(`MyAir Emitting mode update for zone ${this.zonestr(zone)} (${state})`);
+                    this.log.info(`MyAir reports zone ${this.zonestr(zone)} ${state === 'open' ? 'open' : 'closed'}`);
                     this.emit('Mode', zone, this.getMode(zone, false));
                 }
             }
@@ -270,7 +304,7 @@ class MyAir extends EventEmitter {
                 const statePrevious = this.statePrevious.aircons?.['ac1']?.zones?.[zone]?.measuredTemp;
 
                 if (state != statePrevious) {
-                    console.log(`MyAir Emitting measured temp change for zone ${this.zonestr(zone)} (${state})`);
+                    this.log.debug(`MyAir reports zone ${this.zonestr(zone)} temperature ${state}°C`);
                     this.emit('MeasuredTemp', zone, this.getMeasuredTemp(zone, false));
                 }
             }
@@ -280,7 +314,7 @@ class MyAir extends EventEmitter {
                 const statePrevious = this.statePrevious.aircons?.['ac1']?.zones?.[zone]?.setTemp;
 
                 if (state != statePrevious) {
-                    console.log(`MyAir Emitting set temp change for zone ${this.zonestr(zone)} (${state})`);
+                    this.log.info(`MyAir reports zone ${this.zonestr(zone)} set temperature ${state}°C`);
                     this.emit('SetTemp', zone, this.getSetTemp(zone, false));
                 }
             }
@@ -292,9 +326,7 @@ class MyAir extends EventEmitter {
     getMeasuredTemp(zone, poll = true) {
         if (poll) this.getAPI();
 
-        console.log(`MyAir Returning measured temperature for zone ${this.zonestr(zone)} (${this.state.aircons['ac1'].zones[zone].measuredTemp})`);
-
-        this.getAPI();
+        this.log.debug(`Returning measured temperature for zone ${this.zonestr(zone)} (${this.state.aircons['ac1'].zones[zone].measuredTemp})`);
 
         return this.state.aircons['ac1'].zones[zone].measuredTemp;
     }
@@ -302,15 +334,13 @@ class MyAir extends EventEmitter {
     getSetTemp(zone, poll = true) {
         if (poll) this.getAPI();
 
-        console.log(`MyAir Returning set temperature for zone ${this.zonestr(zone)} (${this.state.aircons['ac1'].zones[zone].setTemp})`);
-
-        this.getAPI();
+        this.log.debug(`Returning set temperature for zone ${this.zonestr(zone)} (${this.state.aircons['ac1'].zones[zone].setTemp})`);
 
         return this.state.aircons['ac1'].zones[zone].setTemp;
     }
 
     setTemp(zone, temperature) {
-        console.log(`MyAir Adjusting set temperature for zone ${this.zonestr(zone)} (${this.state.aircons['ac1'].zones[zone].setTemp} -> ${temperature})`);
+        this.log.info(`Setting zone ${this.zonestr(zone)} temperature ${this.state.aircons['ac1'].zones[zone].setTemp}°C → ${temperature}°C`);
 
         this.setAPI(
             `{"ac1":{"zones":{"${zone}":{"setTemp":"${temperature}"}}}}`
@@ -326,7 +356,7 @@ class MyAir extends EventEmitter {
             state = true;
         }
 
-        console.log(`MyAir Returning system state (${state})`);
+        this.log.debug(`Returning system state (${state})`);
 
         return state;
     }
@@ -343,13 +373,13 @@ class MyAir extends EventEmitter {
             throw new RangeError(`Unsupported MyAir system mode: ${mode}`);
         }
 
-        console.log(`MyAir Setting system mode (${mode})`);
+        this.log.info(`Setting system mode ${mode}`);
         this.emit('SystemMode', mode, this.state.aircons['ac1'].info.state);
         this.setAPI(JSON.stringify({ ac1: { info: { mode } } }));
     }
 
     setSystemState(state) {
-        console.log(`MyAir Setting system state (${state})`);
+        this.log.info(`Turning system ${state ? 'on' : 'off'}`);
         this.emit(
             'SystemMode',
             this.state.aircons['ac1'].info.mode,
@@ -375,15 +405,13 @@ class MyAir extends EventEmitter {
             state = true;
         }
 
-        console.log(`MyAir Returning open/close state for zone ${this.zonestr(zone)} (${state})`);
+        this.log.debug(`Returning open/close state for zone ${this.zonestr(zone)} (${state})`);
 
         return state;
     }
 
     setState(zone, state, poll = true) {
         // if (poll) this.getAPI();
-
-        console.log(`MyAir Setting open/close state for zone ${this.zonestr(zone)} (${state})`);
 
         const info = {};
         const zoneState = { state: state ? 'open' : 'close' };
@@ -408,9 +436,9 @@ class MyAir extends EventEmitter {
                 if (replacement) {
                     const [replacementId, replacementInfo] = replacement;
                     info.myZone = Number(replacementInfo.number ?? replacementId.match(/\d+/)?.[0]);
-                    console.log(`MyAir Replacing master zone ${currentZoneNumber} with zone ${info.myZone} before closing it`);
+                    this.log.info(`Moving MyZone from zone ${currentZoneNumber} to zone ${info.myZone} before closing it`);
                 } else {
-                    console.warn(`MyAir Could not replace master zone ${currentZoneNumber}; no other active temperature-controlled zone has a valid measured temperature`);
+                    this.log.warn(`Cannot move MyZone away from zone ${currentZoneNumber}; no other open temperature-controlled zone has a valid measured temperature`);
                 }
             }
 
@@ -420,6 +448,9 @@ class MyAir extends EventEmitter {
                 info.state = 'off';
             }
         }
+
+        const systemNote = info.state ? ` (turning system ${info.state})` : '';
+        this.log.info(`${state ? 'Opening' : 'Closing'} zone ${this.zonestr(zone)}${systemNote}`);
 
         const changes = { ac1: {} };
         if (Object.keys(info).length > 0) {
@@ -441,7 +472,7 @@ class MyAir extends EventEmitter {
             value = this.state.aircons['ac1'].zones[zone].value;
         }
 
-        console.log(`MyAir Returning airflow value for zone ${this.zonestr(zone)} (${value}%)`);
+        this.log.debug(`Returning airflow value for zone ${this.zonestr(zone)} (${value}%)`);
 
         return value;
     }
@@ -449,7 +480,7 @@ class MyAir extends EventEmitter {
     setAirflow(zone, value, poll = true) {
         // if (poll) this.getAPI();
 
-        console.log(`MyAir Setting airflow value for zone ${this.zonestr(zone)} (${value}%)`);
+        this.log.info(`Setting zone ${this.zonestr(zone)} airflow ${value}%`);
 
         this.setAPI(`{"ac1":{"zones":{"${zone}":{"value":"${value}"}}}}`);
         /*
@@ -487,7 +518,7 @@ class MyAir extends EventEmitter {
             }
         }
 
-        console.log(`MyAir Returning state/mode for zone ${this.zonestr(zone)} (${state})`);
+        this.log.debug(`Returning state/mode for zone ${this.zonestr(zone)} (${state})`);
 
         return state;
     }
@@ -503,7 +534,7 @@ class MyAir extends EventEmitter {
     setMode(zone, mode, poll = true) {
         // if (poll) this.getAPI();
 
-        console.log(`MyAir Setting mode for zone ${this.zonestr(zone)} (${mode}); ${mode ? 'opening' : 'closing'} zone, system mode unchanged`);
+        this.log.debug(`Zone ${this.zonestr(zone)} heating/cooling state set to ${mode}; ${mode ? 'opening' : 'closing'} zone, system mode unchanged`);
 
         this.setState(zone, Boolean(mode), poll);
     }

@@ -11,7 +11,7 @@ class MyAirHomebridgePlatform {
         this.config = config;
         this.api = api;
         const ipAddress = config.ipAddress || '172.16.3.30';
-        this.myAir = new MyAir(`http://${ipAddress}:2025`);
+        this.myAir = new MyAir(`http://${ipAddress}:2025`, log);
 
         this.Service = this.api.hap.Service;
         this.Characteristic = this.api.hap.Characteristic;
