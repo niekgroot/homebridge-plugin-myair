@@ -155,6 +155,40 @@ class MyAir extends EventEmitter {
         }
     }
 
+    // Constant zones can be opened and closed automatically by the system. A zone
+    // open/close change therefore pushes every zone's cached open/close state and
+    // the MyZone selection (as re-evaluated by setState, otherwise the cached one),
+    // so the system ends up in the state the user saw and changed. System on/off
+    // and mode are only sent when the user changed them, and other changes
+    // (setpoints, airflow) are sent as-is so that a temporary constant-zone state
+    // is not made permanent.
+    withFullZoneState(changes) {
+        const zoneChanges = changes.ac1?.zones ?? {};
+        const hasZoneStateChange = Object.values(zoneChanges).some(zone => zone && 'state' in zone);
+        if (!hasZoneStateChange) return changes;
+
+        const aircon = this.state.aircons['ac1'];
+        const fullState = { ac1: { zones: {} } };
+        if (aircon.info.myZone !== undefined) {
+            fullState.ac1.info = { myZone: aircon.info.myZone };
+        }
+        for (const [zoneId, zoneInfo] of Object.entries(aircon.zones)) {
+            fullState.ac1.zones[zoneId] = { state: zoneInfo.state };
+        }
+        this.mergeChanges(fullState, changes);
+        return fullState;
+    }
+
+    // Current system state with queued changes applied, so decisions made for a
+    // new change take earlier, not yet sent changes into account.
+    getEffectiveAircon() {
+        const aircon = structuredClone(this.state.aircons['ac1']);
+        if (this.pendingChanges.ac1) {
+            this.mergeChanges(aircon, this.pendingChanges.ac1);
+        }
+        return aircon;
+    }
+
     async flushChanges() {
         const changes = this.pendingChanges;
         const changeVersion = this.changeVersion;
@@ -163,7 +197,7 @@ class MyAir extends EventEmitter {
 
         if (Object.keys(changes).length === 0) return;
 
-        const req = JSON.stringify(changes);
+        const req = JSON.stringify(this.withFullZoneState(changes));
         try {
             console.log(`MyAir Making request: ${req}`);
 
@@ -352,18 +386,15 @@ class MyAir extends EventEmitter {
         console.log(`MyAir Setting open/close state for zone ${this.zonestr(zone)} (${state})`);
 
         const info = {};
-        const zoneState = {};
+        const zoneState = { state: state ? 'open' : 'close' };
+        const aircon = this.getEffectiveAircon();
+        const zones = aircon.zones;
 
         if (state) {
-            if (this.state.aircons['ac1'].info.state !== 'on') {
+            if (aircon.info.state !== 'on') {
                 info.state = 'on';
             }
-            if (this.state.aircons['ac1'].zones[zone].state != 'open') {
-                zoneState.state = 'open';
-            }
         } else {
-            const aircon = this.state.aircons['ac1'];
-            const zones = aircon.zones;
             const currentZoneNumber = Number(zones[zone].number ?? zone.match(/\d+/)?.[0]);
             if (Number(aircon.info.myZone) === currentZoneNumber) {
                 const replacement = Object.entries(zones).find(([zoneId, zoneInfo]) =>
@@ -383,13 +414,10 @@ class MyAir extends EventEmitter {
                 }
             }
 
-            const allZonesOff = Object.entries(this.state.aircons['ac1'].zones)
+            const allZonesOff = Object.entries(zones)
                 .every(([zoneId, zoneInfo]) => zoneId === zone || zoneInfo.state === 'close');
             if (allZonesOff) {
                 info.state = 'off';
-            }
-            if (this.state.aircons['ac1'].zones[zone].state != 'close') {
-                zoneState.state = 'close';
             }
         }
 
@@ -397,12 +425,8 @@ class MyAir extends EventEmitter {
         if (Object.keys(info).length > 0) {
             changes.ac1.info = info;
         }
-        if (Object.keys(zoneState).length > 0) {
-            changes.ac1.zones = { [zone]: zoneState };
-        }
-        if (Object.keys(changes.ac1).length > 0) {
-            this.setAPI(JSON.stringify(changes));
-        }
+        changes.ac1.zones = { [zone]: zoneState };
+        this.setAPI(JSON.stringify(changes));
     }
 
     getAirflow(zone, poll = true) {
@@ -459,24 +483,7 @@ class MyAir extends EventEmitter {
             state = 1; // For on/off zones without temperature sensors, which will be represented as switches
 
             if (this.state.aircons['ac1'].zones[zone].type == 1) { // zones with temperature sensors, which will be represented as thermostats
-                switch(this.state.aircons['ac1'].info.mode) {
-                    case 'dry': {
-                        state = 2;
-                        break;
-                    }
-                    case 'myauto': {
-                        state = 2;
-                        break;
-                    }
-                    case 'cool': {
-                        state = 2;
-                        break;
-                    }
-                    case 'heat': {
-                        state = 1;
-                        break;
-                    }
-                }
+                state = this.getSystemZoneMode();
             }
         }
 
@@ -485,12 +492,20 @@ class MyAir extends EventEmitter {
         return state;
     }
 
+    // Zone heating/cooling state that reflects the system mode, which is controlled
+    // independently from the zones (1 = heat, 2 = cool).
+    getSystemZoneMode() {
+        return ['cool', 'dry', 'myauto'].includes(this.state.aircons['ac1'].info.mode) ? 2 : 1;
+    }
+
+    // A zone's heat/cool/auto selection only opens the zone and off closes it; the
+    // system mode is never changed from a zone.
     setMode(zone, mode, poll = true) {
         // if (poll) this.getAPI();
 
-        console.log(`MyAir Setting mode for zone ${this.zonestr(zone)} (${mode})`);
+        console.log(`MyAir Setting mode for zone ${this.zonestr(zone)} (${mode}); ${mode ? 'opening' : 'closing'} zone, system mode unchanged`);
 
-        this.setState(zone, mode, poll);
+        this.setState(zone, Boolean(mode), poll);
     }
 
     zonestr(zone) {

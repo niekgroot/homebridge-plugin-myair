@@ -92,6 +92,17 @@ class MyAirZoneThermostatPlugin {
         this.log.debug('Triggered SET TargetHeatingCoolingState:' + value);
 
         this.myAir.setMode(this.zone, value);
+
+        // The zone's heat/cool state is feedback of the independently controlled
+        // system mode, so revert a heat/cool/auto selection to the actual mode.
+        if (value) {
+            const systemZoneMode = this.myAir.getSystemZoneMode();
+            if (value !== systemZoneMode) {
+                setImmediate(() => {
+                    this.thermostatService.updateCharacteristic(this.Characteristic.TargetHeatingCoolingState, systemZoneMode);
+                });
+            }
+        }
     }
 
     /**
