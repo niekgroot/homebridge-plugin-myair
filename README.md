@@ -10,14 +10,35 @@ Add **MyAirHomebridgePlugin** as a platform in Homebridge. Set the **MyAir IP ad
 
 The custom UI lets you save the address and fetch `/getSystemData` from the address currently in the field. The returned JSON is shown in a read-only text box to help verify connectivity and system data. Saving an address updates Homebridge configuration; restart Homebridge for the running plugin to use it.
 
+The platform's `name` is used as the log prefix. The custom UI sets it to `MyAir` when it creates the platform entry; for an existing entry, set `"name": "MyAir"` in the Homebridge config.
+
 ### Accessories and controls
 
-- The system accessory provides an on/off switch and separate switches for Heat, Cool, Dry, and MyAuto modes.
-- Zones with temperature control are exposed as thermostats, with current temperature, target temperature, and heating/cooling controls.
+- The system accessory provides an on/off switch and separate switches for Heat, Cool, Dry, and MyAuto modes. The system mode is only changed here.
+- Zones with temperature control are exposed as thermostats, with current temperature and target temperature. Their heating/cooling state reflects the system mode: selecting Heat, Cool or Auto only opens the zone, Off closes it, and the control reverts to the actual system mode.
 - Other zones are exposed as fans. The On control opens or closes the zone, and Rotation Speed controls its airflow.
 - Turning on a zone also turns on the system. Turning off the last open zone turns off the system. If the zone being closed is the active MyZone, the plugin attempts to select another open temperature-controlled zone with a valid measured temperature first.
+- Constant zones (`info.constant1`-`3`) are opened and closed by MyAir when it needs them. A constant zone MyAir opened by itself is shown as closed in HomeKit and left to MyAir; opening it in HomeKit makes it the user's choice, and MyAir keeps it open. MyAir does not report whether a zone was opened automatically, so this is tracked by the plugin and reset when Homebridge restarts. MyAir keeps a constant zone open while it needs it, even if it is closed in HomeKit.
 
-The plugin currently controls the first air conditioner (`ac1`). Changes are grouped and sent after a short debounce; status is read at startup, at most once every three seconds, and periodically in the background.
+The plugin currently controls the first air conditioner (`ac1`).
+
+### Sending changes
+
+MyAir acknowledges a change straight away but takes a while to apply it, and a change sent in the meantime can be overridden by the earlier one. Therefore:
+
+- Changes are grouped for 3 seconds and sent at most once every 15 seconds; changes made in between are queued. HomeKit shows requested values straight away.
+- Only values that differ from the current system state are sent. Sending e.g. the system `"on"` while it is already on makes MyAir re-evaluate its constant zones and close one that was requested open.
+- Changes are never resent. 15 seconds after sending, the plugin reads the status and logs whether MyAir applied the changes; ones it did not apply are assumed not to be actionable, and HomeKit shows the actual state again.
+
+### Status polling
+
+The status is read at startup and every 15 seconds in the background. When HomeKit requests values (e.g. when the Home app is opened) and before sending changes, it is read at most once every 3 seconds, and once 15 seconds after each send.
+
+### Logging
+
+- info: connection, user changes, the JSON sent, whether MyAir applied it, and changes MyAir made by itself ("MyAir reports …", automatic constant zone opens/closes).
+- warn: lost connection (logged once, plus recovery), changes MyAir did not accept or apply.
+- debug (Homebridge debug mode): polling, measured temperatures, values returned to HomeKit, and reports that only confirm a requested change.
 
 # MyAir API
 
