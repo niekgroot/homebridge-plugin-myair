@@ -16,6 +16,7 @@ class MyAir extends EventEmitter {
         this.SEND_INTERVAL = 15000;     // minimum time between sends, for MyAir to apply changes
         this.POLL_INTERVAL = 3000;
         this.BACKGROUND_POLL_INTERVAL = 15000;
+        this.FAILURES_BEFORE_WARNING = 3; // failed status reads in a row before warning
 
         this.url = url;
         this.state = {};
@@ -25,7 +26,6 @@ class MyAir extends EventEmitter {
         this.sent;                      // changes sent less than SEND_INTERVAL ago
         this.holdTimer;
         this.sending = false;
-        this.userOpenedConstantZones = new Set(); // constant zones the user opened via this plugin
         this.pollTimer;
         this.backgroundPollTimer;
         this.pollPending = false;
@@ -33,6 +33,8 @@ class MyAir extends EventEmitter {
         this.initialised;
         this.lastPollAt;
         this.connected;
+        this.failedPolls = 0;           // failed status reads in a row
+        this.lastUnexpectedResponse;    // shape of the last unexpected response that was logged
 
         this.getAPI();
         this.backgroundPollTimer = setInterval(() => this.getAPI(), this.BACKGROUND_POLL_INTERVAL);
@@ -88,15 +90,16 @@ class MyAir extends EventEmitter {
         this.lastPollAt = Date.now();
         this.pollInFlight = true;
 
+        let ok = false;
         try {
             this.log.debug('Polling for status');
 
             const { response: res, data } = await this.fetchJsonWithRetry(this.url + '/getSystemData');
             if (res.ok) {
-                if (data.aircons?.['ac1']?.info) { // Valid JSON result
+                if (data?.aircons?.['ac1']?.info) { // Valid JSON result
+                    ok = true;
                     this.statePrevious = this.state;
                     this.state = data;
-                    this.forgetClosedConstantZones();
                     this.reportConnected();
 
                     if (!this.initialised) {
@@ -108,36 +111,62 @@ class MyAir extends EventEmitter {
                         this.emitUpdates();
                     }
                 } else {
-                    this.reportDisconnected('the response is not valid MyAir system data');
+                    this.logUnexpectedResponse(data);
+                    this.reportPollFailed('the response is not valid MyAir system data');
                 }
             } else {
-                this.reportDisconnected(`HTTP ${res.status}`);
+                this.reportPollFailed(`HTTP ${res.status}`);
             }
         }
         catch (err) {
-            this.reportDisconnected(this.describeError(err));
+            this.reportPollFailed(this.describeError(err));
         }
         finally {
             this.pollInFlight = false;
+            if (!ok) this.pollPending = true; // retry after POLL_INTERVAL instead of the background interval
             this.schedulePoll();
         }
+        return ok;
     }
 
-    // Log a lost connection once, and its recovery, instead of every failed poll.
-    reportDisconnected(reason) {
-        if (this.connected !== false) {
-            this.log.warn(`Cannot reach MyAir at ${this.url} (${reason}); will keep retrying`);
+    // MyAir occasionally answers with something other than its system data, and
+    // is fine again at the next read. A single failed read keeps the last good
+    // state and is retried shortly; only several in a row count as a lost
+    // connection.
+    reportPollFailed(reason) {
+        this.failedPolls++;
+        if (this.failedPolls === this.FAILURES_BEFORE_WARNING) {
+            this.log.warn(`Cannot reach MyAir at ${this.url} (${reason}, ${this.failedPolls} reads in a row); will keep retrying`);
+            this.connected = false;
         } else {
-            this.log.debug(`MyAir still unreachable (${reason})`);
+            this.log.debug(`MyAir status read failed (${reason}, ${this.failedPolls} in a row)`);
         }
-        this.connected = false;
     }
 
     reportConnected() {
         if (this.connected === false) {
             this.log.info(`Connection to MyAir at ${this.url} restored`);
+        } else if (this.failedPolls > 0) {
+            this.log.debug(`MyAir status read succeeded after ${this.failedPolls} failed`);
         }
         this.connected = true;
+        this.failedPolls = 0;
+    }
+
+    // Log what MyAir returned instead of its system data, to find out what it is.
+    // Logged at info when its shape differs from the last one logged, else debug.
+    logUnexpectedResponse(data) {
+        const text = JSON.stringify(data) ?? String(data);
+        const shape = data && typeof data === 'object'
+            ? `keys: ${Object.keys(data).sort().join(', ') || 'none'}; aircons: ${Object.keys(data.aircons ?? {}).join(', ') || 'none'}; ac1: ${Object.keys(data.aircons?.ac1 ?? {}).join(', ') || 'none'}`
+            : `type: ${typeof data}`;
+        const message = `MyAir returned unexpected data (${shape}, ${text.length} chars): ${text.slice(0, 300)}`;
+        if (shape !== this.lastUnexpectedResponse) {
+            this.lastUnexpectedResponse = shape;
+            this.log.info(message);
+        } else {
+            this.log.debug(message);
+        }
     }
 
     describeError(err) {
@@ -198,27 +227,29 @@ class MyAir extends EventEmitter {
             .map(([zoneId]) => zoneId));
     }
 
-    // Remember explicit opens/closes of constant zones being sent.
-    trackConstantZones(changes) {
-        const constantZones = this.getConstantZones();
-        for (const [zoneId, zone] of Object.entries(changes.ac1?.zones ?? {})) {
-            if (!constantZones.has(zoneId) || !zone || !('state' in zone)) continue;
-            if (zone.state === 'open') this.userOpenedConstantZones.add(zoneId);
-            else this.userOpenedConstantZones.delete(zoneId);
-        }
-    }
+    // Zone changes in the order MyAir should process them. MyAir appears to only
+    // treat a constant zone as opened by the user when the open arrives while the
+    // zone is closed: if closing other zones first makes MyAir open the constant
+    // zone automatically, the user's open is ignored and MyAir closes the zone
+    // again later. So: constant zones being opened, other zones being opened,
+    // other zones being closed, constant zones being closed, then zones with only
+    // setpoint/airflow changes.
+    orderZoneChanges(changes) {
+        const zones = changes.ac1?.zones;
+        if (!zones) return changes;
 
-    // A constant zone the user opened that MyAir now reports closed (e.g. closed
-    // at the touchscreen) is no longer considered opened by the user.
-    forgetClosedConstantZones() {
         const constantZones = this.getConstantZones();
-        const requested = this.getRequested();
-        for (const zoneId of this.userOpenedConstantZones) {
-            const closed = this.state.aircons['ac1'].zones[zoneId]?.state !== 'open';
-            if (!constantZones.has(zoneId) || (closed && requested.zones?.[zoneId]?.state !== 'open')) {
-                this.userOpenedConstantZones.delete(zoneId);
-            }
-        }
+        const rank = ([zoneId, zone]) => {
+            const constant = constantZones.has(zoneId);
+            if (zone.state === 'open') return constant ? 0 : 1;
+            if (zone.state === 'close') return constant ? 3 : 2;
+            return 4;
+        };
+        const ordered = Object.entries(zones)
+            .map((entry, index) => ({ entry, index }))
+            .sort((a, b) => rank(a.entry) - rank(b.entry) || a.index - b.index)
+            .map(({ entry }) => entry);
+        return { ...changes, ac1: { ...changes.ac1, zones: Object.fromEntries(ordered) } };
     }
 
     // Changes the user made that MyAir may not have applied yet: the ones sent
@@ -232,18 +263,11 @@ class MyAir extends EventEmitter {
 
     // The state as the user expects it: the reported state with requested changes
     // applied. Used for HomeKit values and for decisions about new changes, so
-    // neither jumps back while MyAir is still applying changes.
-    // Constant zones MyAir opened by itself are shown as closed: they are not the
-    // user's choice, and showing them closed lets the user open them explicitly.
+    // neither jumps back while MyAir is still applying changes. Constant zones are
+    // shown as MyAir reports them, including automatic opens.
     getView() {
         const aircon = structuredClone(this.state.aircons['ac1']);
-        const requested = this.getRequested();
-        for (const zoneId of this.getConstantZones()) {
-            if (requested.zones?.[zoneId]?.state === undefined && !this.userOpenedConstantZones.has(zoneId)) {
-                aircon.zones[zoneId].state = 'close';
-            }
-        }
-        this.mergeChanges(aircon, requested);
+        this.mergeChanges(aircon, this.getRequested());
         return aircon;
     }
 
@@ -272,17 +296,16 @@ class MyAir extends EventEmitter {
             await new Promise(resolve => setTimeout(resolve, 100));
         }
         this.lastPollAt = undefined;
-        await this.getAPI();
+        return await this.getAPI();
     }
 
     // Leave out requested values MyAir already has: only what is necessary is
     // actioned. Sending e.g. "on" while the system is already on makes MyAir
-    // re-evaluate its constant zones and close one that was requested open.
-    // Exception: opening a constant zone MyAir opened by itself is sent, as that
-    // makes it the user's choice (MyAir then keeps it open).
+    // re-evaluate its constant zones and close one that was requested open. (An
+    // open of a constant zone MyAir already opened by itself would not make it the
+    // user's choice either.)
     withoutUnchanged(changes) {
         const aircon = this.state.aircons['ac1'];
-        const constantZones = this.getConstantZones();
         const result = structuredClone(changes);
         const info = result.ac1?.info ?? {};
         for (const key of Object.keys(info)) {
@@ -290,10 +313,7 @@ class MyAir extends EventEmitter {
         }
         for (const [zoneId, zone] of Object.entries(result.ac1?.zones ?? {})) {
             for (const key of ['state', 'setTemp', 'value']) {
-                if (!(key in zone) || !this.sameValue(zone[key], aircon.zones[zoneId]?.[key])) continue;
-                const claimsAutoOpenedZone = key === 'state' && zone.state === 'open'
-                    && constantZones.has(zoneId) && !this.userOpenedConstantZones.has(zoneId);
-                if (!claimsAutoOpenedZone) delete zone[key];
+                if (key in zone && this.sameValue(zone[key], aircon.zones[zoneId]?.[key])) delete zone[key];
             }
             if (Object.keys(zone).length === 0) delete result.ac1.zones[zoneId];
         }
@@ -323,7 +343,7 @@ class MyAir extends EventEmitter {
             await this.pollNow(); // compare against the current state, not a stale one
         }
 
-        const changes = this.withoutUnchanged(this.pendingChanges);
+        const changes = this.orderZoneChanges(this.withoutUnchanged(this.pendingChanges));
         this.pendingChanges = {};
         this.sending = false;
         if (Object.keys(changes).length === 0) {
@@ -333,11 +353,10 @@ class MyAir extends EventEmitter {
         }
 
         this.sent = changes;
-        this.trackConstantZones(changes);
         this.holdTimer = setTimeout(() => this.endHold(), this.SEND_INTERVAL);
 
         // Only the requested changes are sent; zones the user did not change are
-        // left alone (constant zones are managed by MyAir, see getView).
+        // left alone (constant zones are otherwise managed by MyAir).
         const req = JSON.stringify(changes);
         this.log.info(`Sending: ${req}`);
 
@@ -357,9 +376,13 @@ class MyAir extends EventEmitter {
     // After SEND_INTERVAL: read the status, log whether MyAir applied the sent
     // changes, show the actual state in HomeKit, and send any queued changes.
     async endHold() {
-        await this.pollNow();
+        let read = await this.pollNow();
+        if (!read) { // one more try shortly after an unexpected response
+            await new Promise(resolve => setTimeout(resolve, this.POLL_INTERVAL));
+            read = await this.pollNow();
+        }
 
-        const unapplied = this.findUnapplied(this.sent, this.state.aircons);
+        const unapplied = read ? this.findUnapplied(this.sent, this.state.aircons) : {};
 
         // MyAir keeps a constant zone open while it needs it; that is expected.
         const unappliedZones = unapplied.ac1?.zones ?? {};
@@ -373,7 +396,9 @@ class MyAir extends EventEmitter {
         if (unapplied.ac1?.zones && Object.keys(unapplied.ac1.zones).length === 0) delete unapplied.ac1.zones;
         if (unapplied.ac1 && Object.keys(unapplied.ac1).length === 0) delete unapplied.ac1;
 
-        if (Object.keys(unapplied).length === 0) {
+        if (!read) {
+            this.log.warn('Could not read the MyAir status to check whether the changes were applied');
+        } else if (Object.keys(unapplied).length === 0) {
             this.log.info(`MyAir applied the changes within ${this.SEND_INTERVAL / 1000}s`);
         } else {
             this.log.warn(`MyAir has not applied ${JSON.stringify(unapplied)} after ${this.SEND_INTERVAL / 1000}s; not resending`);
@@ -428,11 +453,9 @@ class MyAir extends EventEmitter {
 
             // Zone Open/Close (only update when the system is on because otherwise the UI is mis-representative of the system state)
             if (aircon.info.state == 'on' && now.state != before.state) {
-                const automatic = constantZones.has(zone)
-                    && requested.zones?.[zone]?.state === undefined
-                    && !this.userOpenedConstantZones.has(zone);
+                const automatic = constantZones.has(zone) && requested.zones?.[zone]?.state === undefined;
                 if (automatic) {
-                    this.log.info(`MyAir ${now.state === 'open' ? 'opened' : 'closed'} constant zone ${name} automatically${now.state === 'open' ? ' (shown as closed in HomeKit)' : ''}`);
+                    this.log.info(`MyAir ${now.state === 'open' ? 'opened' : 'closed'} constant zone ${name} automatically`);
                 } else {
                     report(['zones', zone, 'state'], now.state, `zone ${name} ${now.state === 'open' ? 'open' : 'closed'}`);
                 }
@@ -555,8 +578,13 @@ class MyAir extends EventEmitter {
                 }
             }
 
+            // Constant zones MyAir keeps open by itself do not keep the system on;
+            // ones the user is opening right now do.
+            const constantZones = this.getConstantZones();
+            const requestedZones = this.getRequested().zones ?? {};
             const allZonesOff = Object.entries(zones)
-                .every(([zoneId, zoneInfo]) => zoneId === zone || zoneInfo.state === 'close');
+                .every(([zoneId, zoneInfo]) => zoneId === zone || zoneInfo.state === 'close'
+                    || (constantZones.has(zoneId) && requestedZones[zoneId]?.state !== 'open'));
             if (allZonesOff) {
                 info.state = 'off';
             }

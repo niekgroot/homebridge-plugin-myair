@@ -18,7 +18,7 @@ The platform's `name` is used as the log prefix. The custom UI sets it to `MyAir
 - Zones with temperature control are exposed as thermostats, with current temperature and target temperature. Their heating/cooling state reflects the system mode: selecting Heat, Cool or Auto only opens the zone, Off closes it, and the control reverts to the actual system mode.
 - Other zones are exposed as fans. The On control opens or closes the zone, and Rotation Speed controls its airflow.
 - Turning on a zone also turns on the system. Turning off the last open zone turns off the system. If the zone being closed is the active MyZone, the plugin attempts to select another open temperature-controlled zone with a valid measured temperature first.
-- Constant zones (`info.constant1`-`3`) are opened and closed by MyAir when it needs them. A constant zone MyAir opened by itself is shown as closed in HomeKit and left to MyAir; opening it in HomeKit makes it the user's choice, and MyAir keeps it open. MyAir does not report whether a zone was opened automatically, so this is tracked by the plugin and reset when Homebridge restarts. MyAir keeps a constant zone open while it needs it, even if it is closed in HomeKit.
+- Constant zones (`info.constant1`-`3`) are opened and closed by MyAir when it needs them, and are shown in HomeKit as MyAir reports them. MyAir appears to only treat a constant zone as opened by the user when the open arrives while the zone is closed; opening one that MyAir already opened by itself has no effect, so nothing is sent for it. MyAir keeps a constant zone open while it needs it, even if it is closed in HomeKit. Constant zones MyAir keeps open by itself do not stop the system from turning off when the last other zone is closed.
 
 The plugin currently controls the first air conditioner (`ac1`).
 
@@ -27,6 +27,7 @@ The plugin currently controls the first air conditioner (`ac1`).
 MyAir acknowledges a change straight away but takes a while to apply it, and a change sent in the meantime can be overridden by the earlier one. Therefore:
 
 - Changes are grouped for 3 seconds and sent at most once every 15 seconds; changes made in between are queued. HomeKit shows requested values straight away.
+- Zone changes are sent in this order: constant zones being opened, other zones being opened, other zones being closed, constant zones being closed, then setpoint/airflow-only changes. This way constant zones are opened while they are still closed, before closing other zones can make MyAir open them automatically.
 - Only values that differ from the current system state are sent. Sending e.g. the system `"on"` while it is already on makes MyAir re-evaluate its constant zones and close one that was requested open.
 - Changes are never resent. 15 seconds after sending, the plugin reads the status and logs whether MyAir applied the changes; ones it did not apply are assumed not to be actionable, and HomeKit shows the actual state again.
 
