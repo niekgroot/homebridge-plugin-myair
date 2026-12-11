@@ -82,12 +82,84 @@ We suggest that you configure the router to provide the Wall Mounted Touch Scree
 3) Read aircon data
 
 Tip: The following commands can be tested using any standard browser.
-To get the system data as a single JSON file - use a http GET command on port 2025.
+
+To get the system data as a single JSON file, send an HTTP GET request on port 2025:
+
+```
 http://10.0.0.10:2025/getSystemData
+```
 
 Here is a heavily edited response to show the relevant data:
 
-{"aircons": { "ac1": { "info": { "constant1":1, - Readonly - Constant zone 1 - the system will decide if this zone needs to be automatically opened to protect the ductwork (0 - disabled) "constant2":2, - Readonly - Constant zone 2 - the system will decide if this zone needs to be automatically opened to protect the ductwork (0 - disabled) "constant3":0, - Readonly - Constant zone 3 - the system will decide if this zone needs to be automatically opened to protect the ductwork (0 - disabled) "countDownToOff": 0, - Number of minutes before the aircon unit switches off (0 - disabled, max 720 minutes) "countDownToOn": 0, - Number of minutes before the aircon unit switches on (0 - disabled, max 720 minutes) "fan": "high", - Fan speed - can be "low", "medium" or "high". Note some aircon units also support "auto". "freshAirStatus": "none", - Fresh Air status - can be set to "on" or "off". Note: not many aircon units have this fitted. "mode": "heat", - Mode - can be "heat", "cool" or "vent". Note some aircon units support "dry". "myZone": 0, - MyZone settings - can be set to any zone that has a temperature sensor (0 - disabled) see Extra information below for more information. "name": "AirconHome", - Name of aircon - max 12 displayed characters "setTemp": 24.0, - Set temperature of the aircon unit (min 16 - max 32) - this will show the MyZone set temperature if a MyZone is set. "state": "on" - Aircon unit state - whether the unit is "on" or "off". }, "zones": { "z01": { "name": "FREEGGVFUX", - Name of zone - max 12 displayed characters "setTemp": 25.0, - Set temperature of the zone (min 16 - max 32) - only valid when Zone type > 0. "state": "open", - State of the zone - can be "open" or "close". Note: that the "type": 0, - Readonly - Zone type - 0 means percentage (use value to change), any other number means it's temperature control, use setTemp. "value": 20 - Percentage value of zone (min 5 - max 100, increments of 5)- only valid when Zone type = 0. } } }},"system":{ "name":"MyPlaceSystem", - Name of system - max 12 displayed characters "needsUpdate":false, - If true, you need to prompt user to update the apps on the Wall Mounted Touch Screen "noOfAircons":1 - Number of aircon units - this can be 0-4.}}
+```json
+{
+  "aircons": {
+    "ac1": {
+      "info": {
+        "constant1": 1,
+        "constant2": 2,
+        "constant3": 0,
+        "countDownToOff": 0,
+        "countDownToOn": 0,
+        "fan": "high",
+        "freshAirStatus": "none",
+        "mode": "heat",
+        "myZone": 0,
+        "name": "AirconHome",
+        "setTemp": 24.0,
+        "state": "on"
+      },
+      "zones": {
+        "z01": {
+          "name": "FREEGGVFUX",
+          "setTemp": 25.0,
+          "state": "open",
+          "type": 0,
+          "value": 20
+        }
+      }
+    }
+  },
+  "system": {
+    "name": "MyPlaceSystem",
+    "needsUpdate": false,
+    "noOfAircons": 1
+  }
+}
+```
+
+Aircon fields (`aircons.acN.info`):
+
+| Field | Description |
+| --- | --- |
+| `constant1`, `constant2`, `constant3` | Read-only. Constant zones 1–3: the system decides whether this zone needs to be opened automatically to protect the ductwork (0 = disabled). |
+| `countDownToOff` | Minutes before the aircon unit switches off (0 = disabled, max 720). |
+| `countDownToOn` | Minutes before the aircon unit switches on (0 = disabled, max 720). |
+| `fan` | Fan speed: `"low"`, `"medium"` or `"high"`. Some aircon units also support `"auto"`. |
+| `freshAirStatus` | Fresh air status: can be set to `"on"` or `"off"`. Not many aircon units have this fitted. |
+| `mode` | Mode: `"heat"`, `"cool"` or `"vent"`. Some aircon units support `"dry"`. |
+| `myZone` | MyZone: can be set to any zone that has a temperature sensor (0 = disabled). See Extra information below. |
+| `name` | Name of the aircon, max 12 displayed characters. |
+| `setTemp` | Set temperature of the aircon unit (min 16, max 32). Shows the MyZone set temperature if a MyZone is set. |
+| `state` | Aircon unit state: `"on"` or `"off"`. |
+
+Zone fields (`aircons.acN.zones.zNN`):
+
+| Field | Description |
+| --- | --- |
+| `name` | Name of the zone, max 12 displayed characters. |
+| `setTemp` | Set temperature of the zone (min 16, max 32). Only valid when `type` > 0. |
+| `state` | State of the zone: `"open"` or `"close"`. |
+| `type` | Read-only. Zone type: 0 means percentage (use `value` to change it); any other number means temperature control (use `setTemp`). |
+| `value` | Percentage open (min 5, max 100, in steps of 5). Only valid when `type` = 0. |
+
+System fields (`system`):
+
+| Field | Description |
+| --- | --- |
+| `name` | Name of the system, max 12 displayed characters. |
+| `needsUpdate` | If `true`, prompt the user to update the apps on the Wall Mounted Touch Screen. |
+| `noOfAircons` | Number of aircon units: 0–4. |
 
 4) Sending a command to a single aircon
 
