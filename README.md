@@ -4,6 +4,22 @@
 
 This plugin connects Homebridge to an Advantage Air MyAir system through the wall-mounted touchscreen's HTTP API.
 
+With it, you can control your MyAir air conditioning from the Apple Home app, Siri and HomeKit automations:
+
+- Turn the system on and off and choose its mode (Heat, Cool, Dry or MyAuto).
+- Open and close zones, and set the target temperature of each temperature-controlled zone or the airflow of other zones.
+- See each zone's measured temperature, and changes made on the MyAir touchscreen or by MyAir itself.
+
+### Screenshots
+
+<p>
+  <img src="docs/screenshot-1.png" alt="A room in the Home app showing a MyAir zone as a thermostat" width="250">
+  <img src="docs/screenshot-2.png" alt="Thermostat control for a zone, with current and target temperature" width="250">
+  <img src="docs/screenshot-3.png" alt="The MyAir system accessory with its on/off and mode switches" width="250">
+</p>
+
+From left to right: a zone shown as a thermostat in its room, the thermostat control of a zone, and the system accessory with its on/off and mode switches.
+
 ### Configuration
 
 Add **MyAirHomebridgePlugin** as a platform in Homebridge. Set the **MyAir IP address or hostname** in the Homebridge Config UI for this platform. The plugin connects to the MyAir API on port `2025`; the default is `172.16.3.30`. A stable address for the touchscreen is recommended.
