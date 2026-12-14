@@ -1,308 +1,203 @@
-class MyAirZoneThermostatPlugin {
-    constructor(platform, accessory, myAir, zone) {
+// HomeKit accessories for the MyAir system and its zones. Each accessory reads
+// what it shows from MyAir's getters, and updates all of it when MyAir emits
+// 'System' (system on/off or mode) or 'Zone' (for its zone).
+
+// Common setup: accessory information and the MyAir events to update on.
+class MyAirAccessory {
+    constructor(platform, accessory, myAir, zone, information) {
         this.platform = platform;
         this.accessory = accessory;
-
         this.myAir = myAir;
         this.zone = zone;
 
         this.log = platform.log;
-        this.config = platform.config;
-        this.api = platform.api;
+        this.Service = platform.Service;
+        this.Characteristic = platform.Characteristic;
 
-        this.Service = this.platform.Service;
-        this.Characteristic = this.platform.Characteristic;
-
-        // set accessory information
-        this.accessory.getService(this.Service.AccessoryInformation)
-            .setCharacteristic(this.Characteristic.Manufacturer, 'AdvantageAir')
-            .setCharacteristic(this.Characteristic.Model, 'MyAir')
-            .setCharacteristic(this.Characteristic.SerialNumber, `Zone ${myAir.zonestr(zone)}`);
-
-        this.thermostatService = this.accessory.getService(this.Service.Thermostat) || this.accessory.addService(this.Service.Thermostat);
-        this.thermostatService.setCharacteristic(this.Characteristic.Name, 'Thermostat');
-        {
-            this.thermostatService.getCharacteristic(this.Characteristic.CurrentHeatingCoolingState)
-                .onGet(this.handleCurrentHeatingCoolingStateGet.bind(this));
-
-            this.thermostatService.getCharacteristic(this.Characteristic.TargetHeatingCoolingState)
-                .onGet(this.handleTargetHeatingCoolingStateGet.bind(this))
-                .onSet(this.handleTargetHeatingCoolingStateSet.bind(this));
-
-            this.thermostatService.getCharacteristic(this.Characteristic.CurrentTemperature)
-                .onGet(this.handleCurrentTemperatureGet.bind(this));
-
-            this.thermostatService.getCharacteristic(this.Characteristic.TargetTemperature)
-                .onGet(this.handleTargetTemperatureGet.bind(this))
-                .onSet(this.handleTargetTemperatureSet.bind(this));
-
-            this.thermostatService.getCharacteristic(this.Characteristic.TemperatureDisplayUnits)
-                .onGet(this.handleTemperatureDisplayUnitsGet.bind(this))
-                .onSet(this.handleTemperatureDisplayUnitsSet.bind(this));
-
-            // update characteristics with new values as they become available
-            this.myAir
-                .on('Mode', (zone, mode) => {
-                    if (zone == this.zone) {
-                        this.thermostatService.updateCharacteristic(this.Characteristic.CurrentHeatingCoolingState, this.handleCurrentHeatingCoolingStateGet());
-                        this.thermostatService.updateCharacteristic(this.Characteristic.TargetHeatingCoolingState, this.handleTargetHeatingCoolingStateGet());
-                    }
-                })
-                .on('MeasuredTemp', (zone, temperature) => {
-                    if ((zone == this.zone) && temperature) {
-                        this.thermostatService.updateCharacteristic(this.Characteristic.CurrentTemperature, this.handleCurrentTemperatureGet());
-                    }
-                })
-                .on('SetTemp', (zone, temperature) => {
-                    if ((zone == this.zone) && temperature) {
-                        this.thermostatService.updateCharacteristic(this.Characteristic.TargetTemperature, this.handleTargetTemperatureGet());
-                    }
-                })
+        const info = this.accessory.getService(this.Service.AccessoryInformation)
+            .setCharacteristic(this.Characteristic.Manufacturer, 'AdvantageAir');
+        for (const [characteristic, value] of Object.entries(information)) {
+            info.setCharacteristic(this.Characteristic[characteristic], value);
         }
     }
 
-    /**
-     * Handle requests to get the current value of the "Current Heating Cooling State" characteristic
-     */
-    handleCurrentHeatingCoolingStateGet() {
-        this.log.debug('Triggered GET CurrentHeatingCoolingState');
-
-        // set this to a valid value for CurrentHeatingCoolingState
-        const currentValue = this.myAir.getMode(this.zone);
-
-        return currentValue;
+    // Show the current values now, and again on system changes and on changes
+    // to this accessory's zone.
+    startUpdating() {
+        this.update();
+        this.myAir.on('System', () => this.update());
+        if (this.zone) {
+            this.myAir.on('Zone', zone => {
+                if (zone === this.zone) this.update();
+            });
+        }
     }
 
-    /**
-     * Handle requests to get the current value of the "Target Heating Cooling State" characteristic
-     */
-    handleTargetHeatingCoolingStateGet() {
-        this.log.debug('Triggered GET TargetHeatingCoolingState');
+    // A HomeKit "no response" for a value MyAir does not have.
+    notAvailable() {
+        const { HapStatusError, HAPStatus } = this.platform.api.hap;
+        return new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    }
+}
 
-        // set this to a valid value for TargetHeatingCoolingState
-        const currentValue = this.myAir.getMode(this.zone);
+// A zone with temperature control, as a thermostat.
+class MyAirZoneThermostatPlugin extends MyAirAccessory {
+    constructor(platform, accessory, myAir, zone) {
+        super(platform, accessory, myAir, zone, { Model: 'MyAir', SerialNumber: `Zone ${myAir.zonestr(zone)}` });
+        const C = this.Characteristic;
 
-        return currentValue;
+        this.service = this.accessory.getService(this.Service.Thermostat) || this.accessory.addService(this.Service.Thermostat);
+        this.service.setCharacteristic(C.Name, 'Thermostat');
+
+        this.service.getCharacteristic(C.CurrentHeatingCoolingState)
+            .onGet(() => this.heatingCoolingState(true));
+        this.service.getCharacteristic(C.TargetHeatingCoolingState)
+            .onGet(() => this.heatingCoolingState(true))
+            .onSet(this.handleTargetHeatingCoolingStateSet.bind(this));
+        this.service.getCharacteristic(C.CurrentTemperature)
+            .onGet(() => this.measuredTemp(true));
+
+        // MyAir set temperatures are 16 to 32. Half degrees are allowed, as the
+        // Home app steps by 0.5 (a whole-degree step makes HAP round 23.5 back
+        // up to 24); MyAir.setTemp drops the half when sending.
+        this.service.getCharacteristic(C.TargetTemperature)
+            .setProps({ minValue: 16, maxValue: 32, minStep: 0.5 })
+            .onGet(() => this.setTemp(true))
+            .onSet(value => this.myAir.setTemp(this.zone, value));
+
+        // HomeKit temperatures are always Celsius; the display unit only affects
+        // how the Home app shows them, so it is just kept.
+        this.service.getCharacteristic(C.TemperatureDisplayUnits)
+            .onSet(value => this.log.debug(`Zone ${this.myAir.zonestr(this.zone)} temperature display unit set to ${value}`));
+
+        this.startUpdating();
     }
 
-    /**
-     * Handle requests to set the "Target Heating Cooling State" characteristic
-     */
+    // The zone's heating/cooling state: off while it is not on, else the system
+    // mode. HomeKit's current state has no auto, so every mode is shown as heat
+    // or cool: dry as cool, MyAuto as heat.
+    heatingCoolingState(poll = false) {
+        const { OFF, HEAT, COOL } = this.Characteristic.CurrentHeatingCoolingState;
+        if (!this.myAir.getState(this.zone, poll)) return OFF;
+        return { heat: HEAT, cool: COOL, dry: COOL, myauto: HEAT }[this.myAir.getSystemMode(false)] ?? HEAT;
+    }
+
+    measuredTemp(poll = false) {
+        const temperature = this.myAir.getMeasuredTemp(this.zone, poll);
+        if (!Number.isFinite(temperature)) throw this.notAvailable();
+        return temperature;
+    }
+
+    setTemp(poll = false) {
+        const temperature = Number(this.myAir.getSetTemp(this.zone, poll));
+        if (!(temperature > 0)) throw this.notAvailable();
+        return temperature;
+    }
+
+    // A zone's Heat/Cool/Auto only opens the zone and Off closes it; the system
+    // mode is never changed from a zone. HomeKit then shows the actual state.
     handleTargetHeatingCoolingStateSet(value) {
-        this.log.debug('Triggered SET TargetHeatingCoolingState:' + value);
-
-        this.myAir.setMode(this.zone, value);
-
-        // The zone's heat/cool state is feedback of the independently controlled
-        // system mode, so revert a heat/cool/auto selection to the actual mode.
-        if (value) {
-            const systemZoneMode = this.myAir.getSystemZoneMode();
-            if (value !== systemZoneMode) {
-                setImmediate(() => {
-                    this.thermostatService.updateCharacteristic(this.Characteristic.TargetHeatingCoolingState, systemZoneMode);
-                });
-            }
-        }
+        this.myAir.setState(this.zone, value !== this.Characteristic.TargetHeatingCoolingState.OFF);
+        setImmediate(() => this.update());
     }
 
-    /**
-     * Handle requests to get the current value of the "Current Temperature" characteristic
-     */
-    handleCurrentTemperatureGet() {
-        this.log.debug('Triggered GET CurrentTemperature');
+    update() {
+        const C = this.Characteristic;
+        const state = this.heatingCoolingState();
+        this.service.updateCharacteristic(C.CurrentHeatingCoolingState, state);
+        this.service.updateCharacteristic(C.TargetHeatingCoolingState, state);
 
-        var currentValue = this.myAir.getMeasuredTemp(this.zone);
-
-        if (this.thermostatService.getCharacteristic(this.Characteristic.TemperatureDisplayUnits).value == this.Characteristic.TemperatureDisplayUnits.FAHRENHEIT) {
-            currentValue = currentValue * 9/5 + 32;
-        }
-
-        return currentValue;
-    }
-
-    /**
-     * Handle requests to get the current value of the "Target Temperature" characteristic
-     */
-    handleTargetTemperatureGet() {
-        this.log.debug('Triggered GET TargetTemperature');
-
-        var currentValue = this.myAir.getSetTemp(this.zone);
-        if (!currentValue) return new Error('Not available');
-
-        if (this.thermostatService.getCharacteristic(this.Characteristic.TemperatureDisplayUnits).value == this.Characteristic.TemperatureDisplayUnits.FAHRENHEIT) {
-            currentValue = currentValue * 9/5 + 32;
-        }
-
-        return currentValue;
-    }
-
-    /**
-     * Handle requests to set the "Target Temperature" characteristic
-     */
-    handleTargetTemperatureSet(value) {
-        this.log.debug('Triggered SET TargetTemperature:' + value);
-
-        this.myAir.setTemp(this.zone, value);
-    }
-
-    /**
-     * Handle requests to get the current value of the "Temperature Display Units" characteristic
-     */
-    handleTemperatureDisplayUnitsGet() {
-        this.log.debug('Triggered GET TemperatureDisplayUnits');
-
-        // set this to a valid value for TemperatureDisplayUnits
-        const currentValue = this.thermostatService.getCharacteristic(this.Characteristic.TemperatureDisplayUnits).value;
-
-        return currentValue;
-    }
-
-    /**
-     * Handle requests to set the "Temperature Display Units" characteristic
-     */
-    handleTemperatureDisplayUnitsSet(value) {
-        this.log.debug('Triggered SET TemperatureDisplayUnits:' + value);
-
-        this.thermostatService.getCharacteristic(this.Characteristic.TemperatureDisplayUnits).updateValue(value);
-        this.thermostatService.updateCharacteristic(this.Characteristic.CurrentTemperature, this.handleCurrentTemperatureGet());
-        this.thermostatService.updateCharacteristic(this.Characteristic.CurrentTemperature, this.handleTergetTemperatureGet());
+        // A sensor that is not reporting reads 0: keep the last temperature shown
+        const measuredTemp = this.myAir.getMeasuredTemp(this.zone, false);
+        if (measuredTemp) this.service.updateCharacteristic(C.CurrentTemperature, measuredTemp);
+        const setTemp = Number(this.myAir.getSetTemp(this.zone, false));
+        if (setTemp) this.service.updateCharacteristic(C.TargetTemperature, setTemp);
     }
 }
 
-class MyAirZoneAirflowPlugin {
+// A percentage zone, as a fan: On opens or closes it, Rotation Speed is its airflow.
+class MyAirZoneAirflowPlugin extends MyAirAccessory {
     constructor(platform, accessory, myAir, zone) {
-        this.platform = platform;
-        this.accessory = accessory;
+        super(platform, accessory, myAir, zone, { Model: 'MyAir', SerialNumber: `Zone ${myAir.zonestr(zone)}` });
+        const C = this.Characteristic;
 
-        this.myAir = myAir;
-        this.zone = zone;
+        this.service = this.accessory.getService(this.Service.Fan) || this.accessory.addService(this.Service.Fan);
+        this.service.setCharacteristic(C.Name, 'Airflow');
 
-        this.log = platform.log;
-        this.config = platform.config;
-        this.api = platform.api;
+        this.service.getCharacteristic(C.On)
+            .onGet(() => this.myAir.getState(this.zone))
+            .onSet(value => this.myAir.setState(this.zone, value));
+        // MyAir airflow is 5 to 100% in steps of 5 (0 = off in HomeKit)
+        this.service.getCharacteristic(C.RotationSpeed)
+            .setProps({ minValue: 0, maxValue: 100, minStep: 5 })
+            .onGet(() => this.myAir.getAirflow(this.zone))
+            .onSet(value => this.myAir.setAirflow(this.zone, value));
 
-        this.Service = this.platform.Service;
-        this.Characteristic = this.platform.Characteristic;
-
-        // set accessory information
-        this.accessory.getService(this.Service.AccessoryInformation)
-            .setCharacteristic(this.Characteristic.Manufacturer, 'AdvantageAir')
-            .setCharacteristic(this.Characteristic.Model, 'MyAir')
-            .setCharacteristic(this.Characteristic.SerialNumber, `Zone ${myAir.zonestr(zone)}`);
-
-        this.fanService = this.accessory.getService(this.Service.Fan) || this.accessory.addService(this.Service.Fan);
-        this.fanService.setCharacteristic(this.Characteristic.Name, 'Airflow');
-        {
-            this.fanService.getCharacteristic(this.Characteristic.On)
-                .onGet(this.handleFanOnGet.bind(this))
-                .onSet(this.handleFanOnSet.bind(this));
-            this.fanService.getCharacteristic(this.Characteristic.RotationSpeed)
-                .onGet(this.handleFanRotationSpeedGet.bind(this))
-                .onSet(this.handleFanRotationSpeedSet.bind(this));
-        }
+        this.startUpdating();
     }
 
-    handleFanOnGet() {
-        this.log.debug('Triggered GET On');
-
-        return this.myAir.getState(this.zone);
-    }
-
-    handleFanOnSet(value) {
-        this.log.debug('Triggered SET On:', value);
-
-        this.myAir.setState(this.zone, value);
-    }
-
-    handleFanRotationSpeedGet() {
-        this.log.debug('Triggered GET On');
-
-        return this.myAir.getAirflow(this.zone);
-    }
-
-    handleFanRotationSpeedSet(value) {
-        this.log.debug('Triggered SET On:', value);
-
-        this.myAir.setAirflow(this.zone, value)
+    update() {
+        this.service.updateCharacteristic(this.Characteristic.On, this.myAir.getState(this.zone, false));
+        this.service.updateCharacteristic(this.Characteristic.RotationSpeed, this.myAir.getAirflow(this.zone, false));
     }
 }
 
-class MyAirPlugin {
+// The system: a System switch (on while the aircon is on) and a switch per mode
+// (on for the current mode).
+class MyAirPlugin extends MyAirAccessory {
     constructor(platform, accessory, myAir) {
-        this.platform = platform;
-        this.accessory = accessory;
+        const system = myAir.state.system;
+        super(platform, accessory, myAir, undefined, {
+            Model: `${system.sysType}`,
+            SerialNumber: `${system.mid}`,
+            FirmwareRevision: `${system.myAppRev}`
+        });
+        const C = this.Characteristic;
 
-        this.myAir = myAir;
-
-        this.log = platform.log;
-        this.config = platform.config;
-        this.api = platform.api;
-
-        this.Service = this.platform.Service;
-        this.Characteristic = this.platform.Characteristic;
-
-        // set accessory information
-        this.accessory.getService(this.Service.AccessoryInformation)
-            .setCharacteristic(this.Characteristic.Manufacturer, 'AdvantageAir')
-            .setCharacteristic(this.Characteristic.Model, `${this.myAir.state.system.sysType}`)
-            .setCharacteristic(this.Characteristic.SerialNumber, `${this.myAir.state.system.mid}`)
-            .setCharacteristic(this.Characteristic.FirmwareRevision, `${this.myAir.state.system.myAppRev}`);
-
+        // A name set in HomeKit is kept
         this.service = this.accessory.getService(this.Service.Switch) || this.accessory.addService(this.Service.Switch);
-        this.service.setCharacteristic(this.Characteristic.Name, `AC Off`);
+        this.service.setCharacteristic(C.Name, 'System');
+        this.service.getCharacteristic(C.On)
+            .onGet(() => this.myAir.getSystemState())
+            .onSet(value => this.myAir.setSystemState(value));
 
-        this.service.getCharacteristic(this.Characteristic.On)
-            .onGet(this.handleOnGet.bind(this))
-            .onSet(this.handleOnSet.bind(this));
-
-        this.systemModeServices = [
-            ['heat', 'AC Heat'],
-            ['cool', 'AC Cool'],
-            ['dry', 'AC Dry'],
-            ['myauto', 'AC MyAuto']
+        this.modeServices = [
+            ['heat', 'Heat'],
+            ['cool', 'Cool'],
+            ['dry', 'Dry'],
+            ['myauto', 'MyAuto']
         ].map(([mode, name]) => {
             const subtype = `system-mode-${mode}`;
             const service = this.accessory.getServiceById(this.Service.Switch, subtype)
                 || this.accessory.addService(this.Service.Switch, name, subtype);
-            service.getCharacteristic(this.Characteristic.On)
+            service.getCharacteristic(C.On)
                 .onGet(() => this.myAir.getSystemMode() === mode)
                 .onSet(value => {
-                    if (value) this.myAir.setSystemMode(mode);
+                    if (value) {
+                        this.myAir.setSystemMode(mode);
+                    } else {
+                        // A mode is left by choosing another: show the current mode again
+                        setImmediate(() => this.update());
+                    }
                 });
-
             return { mode, service };
         });
 
-        this.myAir.on('SystemMode', this.updateSystemModeIndicators.bind(this));
-        this.updateSystemModeIndicators(
-            this.myAir.getSystemMode(false),
-            this.myAir.getSystemState(false) ? 'on' : 'off'
-        );
+        this.startUpdating();
     }
 
-    updateSystemModeIndicators(mode, systemState) {
-        const systemOn = systemState === 'on';
-        this.service.updateCharacteristic(this.Characteristic.On, systemOn);
-
-        for (const systemMode of this.systemModeServices) {
-            systemMode.service.updateCharacteristic(
-                this.Characteristic.On,
-                systemMode.mode === mode
-            );
+    update() {
+        const C = this.Characteristic;
+        this.service.updateCharacteristic(C.On, this.myAir.getSystemState(false));
+        const mode = this.myAir.getSystemMode(false);
+        for (const { mode: serviceMode, service } of this.modeServices) {
+            service.updateCharacteristic(C.On, serviceMode === mode);
         }
-    }
-
-    handleOnGet() {
-        return this.myAir.getSystemState();
-    }
-
-    handleOnSet(value) {
-        this.myAir.setSystemState(value);
     }
 }
 
 module.exports = {
-    MyAirPlugin, 
-    MyAirZoneThermostatPlugin, 
+    MyAirPlugin,
+    MyAirZoneThermostatPlugin,
     MyAirZoneAirflowPlugin
-}
+};

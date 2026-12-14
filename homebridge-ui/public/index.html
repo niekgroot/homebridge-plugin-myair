@@ -1,27 +1,32 @@
+<style>
+  /* Small secondary text in the theme's own text colour: Bootstrap's form-text
+     colour is unreadable on the Homebridge dark theme. */
+  .note { font-size: 0.875em; opacity: 0.75; }
+</style>
 <div class="container-fluid">
   <h2>MyAir Configuration</h2>
-  <p>Set the address of the MyAir touchscreen, save it, or fetch the system data to verify the connection.</p>
 
   <div class="mb-3">
     <label class="form-label" for="ip-address">MyAir IP address or hostname</label>
-    <input class="form-control" id="ip-address" type="text" autocomplete="off" required>
-    <div class="form-text">The plugin connects over HTTP on port 2025.</div>
+    <div class="input-group">
+      <input class="form-control" id="ip-address" type="text" autocomplete="off" required>
+      <button class="btn btn-secondary" id="test-connection" type="button">Test</button>
+    </div>
+    <div class="note mt-1">The plugin connects over HTTP on port 2025.</div>
+    <div class="mt-2" id="request-status" role="status" aria-live="polite"></div>
   </div>
 
+  <h4 class="mt-4">Zone groups</h4>
+  <p class="note">
+    The member zones of a group follow its primary zone: whenever the primary zone changes, the plugin sets them open
+    or closed with it and, while it is open, to its airflow. Changes to member zones in HomeKit are ignored; a change
+    on the touchscreen stays until the primary zone next changes. As in MyAir's own zone grouping, members must be
+    zones without a temperature sensor and not constant zones. A zone can be in one group only.
+  </p>
+  <div id="zone-groups-hint" class="note mb-2"></div>
+  <div id="zone-groups"></div>
   <div class="mb-3">
-    <button class="btn btn-primary me-2" id="save-config" type="button">Save address</button>
-    <button class="btn btn-secondary" id="fetch-data" type="button">Fetch system data</button>
-  </div>
-
-  <div class="mb-3">
-    <label class="form-label" for="request-status">Status</label>
-    <div class="form-control" id="request-status" role="status" aria-live="polite">Ready.</div>
-  </div>
-
-  <div class="mb-3">
-    <label class="form-label" for="system-data">Device Info (/getSystemData)</label>
-    <textarea class="form-control font-monospace" id="system-data" rows="20" readonly
-      placeholder="Fetch system data to display the MyAir response here."></textarea>
+    <button class="btn btn-outline-primary" id="add-group" type="button">Add group</button>
   </div>
 </div>
 <script src="app.js"></script>

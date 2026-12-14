@@ -35,6 +35,16 @@ class MyAir extends EventEmitter {
         this.connected;
         this.failedPolls = 0;           // failed status reads in a row
         this.lastUnexpectedResponse;    // shape of the last unexpected response that was logged
+        this.zoneGroups = [];           // [{ name, primary, members }], see setZoneGroups
+        this.groupTargets = {};         // member zone id -> what it was last set to follow, see syncZoneGroups
+        this.syncingGroups = false;
+
+        // Events for the accessories, which read the values they show with the
+        // getters below: 'Initialised' (first status read), 'System' (system
+        // on/off or mode), 'Zone' (zone id: anything about that zone). Every zone
+        // accessory listens to 'System' and 'Zone', so lift Node's default limit
+        // of 10 listeners per event.
+        this.setMaxListeners(100);
 
         this.getAPI();
         this.backgroundPollTimer = setInterval(() => this.getAPI(), this.BACKGROUND_POLL_INTERVAL);
@@ -106,10 +116,12 @@ class MyAir extends EventEmitter {
                         this.initialised = true;
                         const info = data.aircons['ac1'].info;
                         this.log.info(`Connected to MyAir at ${this.url} (${Object.keys(data.aircons['ac1'].zones ?? {}).length} zones, system ${info.state}, mode ${info.mode})`);
+                        this.checkZoneGroups();
                         this.emit('Initialised');
                     } else {
                         this.emitUpdates();
                     }
+                    this.syncZoneGroups();
                 } else {
                     this.logUnexpectedResponse(data);
                     this.reportPollFailed('the response is not valid MyAir system data');
@@ -185,22 +197,17 @@ class MyAir extends EventEmitter {
         }, delay);
     }
 
-    setAPI(req) {
-        let changes;
-        try {
-            changes = JSON.parse(req);
-        }
-        catch (err) {
-            this.log.error(`Could not queue an invalid update request: ${err.message}`);
-            return;
-        }
-
+    // Queue changes ({ ac1: { info, zones } }) to send after CHANGE_DEBOUNCE.
+    queueChanges(changes) {
         this.mergeChanges(this.pendingChanges, changes);
         clearTimeout(this.pendingChangesTimer);
         this.pendingChangesTimer = setTimeout(() => {
             this.pendingChangesTimer = undefined;
             this.flushChanges();
         }, this.CHANGE_DEBOUNCE);
+
+        // A change to a primary zone is sent together with its members following it.
+        if (!this.syncingGroups) this.syncZoneGroups();
     }
 
     mergeChanges(target, changes) {
@@ -216,15 +223,25 @@ class MyAir extends EventEmitter {
         }
     }
 
+    // A zone's number (z09 -> 9), as used by info.myZone and info.constant1-3.
+    zoneNumber(zone) {
+        return Number(this.state.aircons['ac1'].zones[zone]?.number ?? zone.match(/\d+/)?.[0]);
+    }
+
+    // Whether a zone has temperature control (a sensor): type 0 is a percentage
+    // zone, any other type is temperature controlled.
+    isTemperatureZone(zone) {
+        return Number(this.state.aircons['ac1'].zones[zone]?.type) > 0;
+    }
+
     // Zone ids of MyAir's constant zones (info.constant1-3 hold zone numbers, 0 = none).
     getConstantZones() {
-        const aircon = this.state.aircons['ac1'];
-        const numbers = [aircon.info.constant1, aircon.info.constant2, aircon.info.constant3]
+        const info = this.state.aircons['ac1'].info;
+        const numbers = [info.constant1, info.constant2, info.constant3]
             .map(Number)
             .filter(number => number > 0);
-        return new Set(Object.entries(aircon.zones)
-            .filter(([zoneId, zoneInfo]) => numbers.includes(Number(zoneInfo.number ?? zoneId.match(/\d+/)?.[0])))
-            .map(([zoneId]) => zoneId));
+        return new Set(Object.keys(this.state.aircons['ac1'].zones)
+            .filter(zone => numbers.includes(this.zoneNumber(zone))));
     }
 
     // Zone changes in the order MyAir should process them. MyAir appears to only
@@ -361,11 +378,13 @@ class MyAir extends EventEmitter {
         this.log.info(`Sending: ${req}`);
 
         try {
-            const { response: res, data } = await this.fetchJsonWithRetry(this.url + '/setAircon?json=' + req, 0);
+            const { response: res, data } = await this.fetchJsonWithRetry(`${this.url}/setAircon?json=${encodeURIComponent(req)}`, 0);
             if (!res.ok) {
                 this.log.warn(`MyAir did not accept the changes (HTTP ${res.status}); not resending`);
-            } else if (!data?.ack) {
-                this.log.warn('MyAir did not acknowledge the changes; not resending');
+            } else if (data?.ack === false) {
+                // e.g. {"ack":false,"reason":"Failed to parse message"}; the API
+                // documentation has {} for an accepted change, newer apps {"ack":true}
+                this.log.warn(`MyAir did not accept the changes (${data.reason ?? 'no reason given'}); not resending`);
             }
         }
         catch (err) {
@@ -410,22 +429,163 @@ class MyAir extends EventEmitter {
         if (!this.pendingChangesTimer) this.flushChanges();
     }
 
+    // Have every accessory show the current values again.
     refreshAccessories() {
-        this.emit('SystemMode', this.getSystemMode(false), this.getSystemState(false) ? 'on' : 'off');
-        for (const zone in this.state.aircons['ac1'].zones) {
-            this.emit('Mode', zone, this.getMode(zone, false));
-            this.emit('SetTemp', zone, this.getSetTemp(zone, false));
+        this.emit('System');
+        for (const zone in this.state.aircons['ac1'].zones) this.emit('Zone', zone);
+    }
+
+    // Zone groups: the member zones of a group follow its primary zone. MyAir's
+    // own zone grouping needs a CB9 or later control board; this does the same
+    // with the documented zone commands. HomeKit changes to members are
+    // ignored; a change on the touchscreen stays until the primary zone changes.
+    //
+    // Checks the configured groups' shape; the zone ids are checked once the
+    // zones are known (checkZoneGroups). A zone can be in one group only.
+    setZoneGroups(groups) {
+        this.zoneGroups = [];
+        if (groups === undefined || groups === null) return;
+        if (!Array.isArray(groups)) {
+            this.log.warn('Ignoring zoneGroups in the configuration: it is not a list');
+            return;
+        }
+
+        const used = new Map(); // zone id -> name of the group it is in
+        groups.forEach((group, index) => {
+            const name = typeof group?.name === 'string' && group.name.trim() ? group.name.trim() : `Group ${index + 1}`;
+            const primary = typeof group?.primary === 'string' ? group.primary.trim() : '';
+            const members = Array.isArray(group?.members)
+                ? [...new Set(group.members.filter(zone => typeof zone === 'string' && zone && zone !== primary))]
+                : [];
+
+            if (!primary || members.length === 0) {
+                this.log.warn(`Ignoring zone group "${name}": it needs a primary zone and at least one member zone`);
+                return;
+            }
+            const clash = [primary, ...members].find(zone => used.has(zone));
+            if (clash) {
+                this.log.warn(`Ignoring zone group "${name}": zone ${clash} is already in zone group "${used.get(clash)}"`);
+                return;
+            }
+
+            for (const zone of [primary, ...members]) used.set(zone, name);
+            this.zoneGroups.push({ name, primary, members });
+        });
+    }
+
+    // Check the groups against MyAir's zones and log them. As in MyAir's own zone
+    // grouping, a member must be a zone without a temperature sensor and not a
+    // constant zone (both are set by the installer): such a zone is never the
+    // MyZone, and MyAir does not open or close it by itself. Other members are
+    // left out; the primary zone can be any zone.
+    checkZoneGroups() {
+        const zones = this.state.aircons['ac1'].zones ?? {};
+        const constantZones = this.getConstantZones();
+        const unsuitable = zone => {
+            if (!zones[zone]) return 'MyAir has no such zone';
+            if (this.isTemperatureZone(zone)) return 'it has a temperature sensor';
+            if (constantZones.has(zone)) return 'it is a constant zone';
+            return undefined;
+        };
+
+        this.zoneGroups = this.zoneGroups.filter(group => {
+            if (!zones[group.primary]) {
+                this.log.warn(`Ignoring zone group "${group.name}": MyAir has no zone ${group.primary}`);
+                return false;
+            }
+            group.members = group.members.filter(zone => {
+                const reason = unsuitable(zone);
+                if (reason) {
+                    this.log.warn(`Zone group "${group.name}": leaving out zone ${this.zonestr(zone)}, which cannot follow another zone: ${reason}`);
+                }
+                return !reason;
+            });
+            if (group.members.length === 0) {
+                this.log.warn(`Ignoring zone group "${group.name}": it has no member zones that can follow`);
+                return false;
+            }
+
+            const members = group.members.map(zone => this.zonestr(zone)).join(', ');
+            this.log.info(`Zone group "${group.name}": zone ${members} follow${group.members.length === 1 ? 's' : ''} zone ${this.zonestr(group.primary)}`);
+            return true;
+        });
+    }
+
+    // HomeKit changes to a zone that follows a group are ignored (changes on the
+    // touchscreen are not: they stay until the primary zone next changes).
+    // HomeKit shows the zone's state again once it has applied the ignored value.
+    ignoreFollowingZone(zone, what) {
+        const group = this.zoneGroups.find(entry => entry.members.includes(zone));
+        if (!group) return false;
+
+        this.log.info(`Ignoring ${what} for zone ${this.zonestr(zone)}: it follows zone ${this.zonestr(group.primary)} in zone group "${group.name}"`);
+        setImmediate(() => this.emit('Zone', zone));
+        return true;
+    }
+
+    // The zones that follow this zone, if it is the primary zone of a group.
+    followers(zone) {
+        return this.zoneGroups.find(entry => entry.primary === zone)?.members ?? [];
+    }
+
+    // What the members are set to when their primary zone changes: its
+    // open/closed state, and while it is open its airflow.
+    groupTarget(primary) {
+        return primary.state === 'open' ? { state: 'open', value: primary.value } : { state: 'close' };
+    }
+
+    // When what a primary zone passes on to its members changes (or at startup),
+    // queue changes that make the members match it. The primary zone is taken as
+    // the user expects it (requested changes included), so a change to it is sent
+    // together with its members. Members are not set otherwise: a change made to
+    // one on the touchscreen stays until the primary zone changes.
+    syncZoneGroups() {
+        if (!this.initialised || this.zoneGroups.length === 0) return;
+
+        const view = this.getView();
+        const changes = {};
+        const notes = [];
+
+        for (const group of this.zoneGroups) {
+            const target = this.groupTarget(view.zones[group.primary]);
+            const key = JSON.stringify(target);
+
+            for (const member of group.members) {
+                if (this.groupTargets[member] === key) continue; // the primary zone has not changed
+                this.groupTargets[member] = key;
+
+                const change = {};
+                for (const [field, value] of Object.entries(target)) {
+                    if (!this.sameValue(value, view.zones[member][field])) change[field] = value;
+                }
+                if (Object.keys(change).length === 0) continue;
+
+                changes[member] = change;
+                const description = target.state === 'open' ? `open, ${target.value}%` : 'closed';
+                notes.push(`zone ${this.zonestr(member)} to ${description}`);
+            }
+        }
+
+        if (Object.keys(changes).length === 0) return;
+
+        this.log.info(`Zone groups: setting ${notes.join('; ')}`);
+        this.syncingGroups = true;
+        try {
+            this.queueChanges({ ac1: { zones: changes } });
+        } finally {
+            this.syncingGroups = false;
         }
     }
 
+    // After a status read: log what changed and tell the accessories. Changes
+    // MyAir made by itself are logged at info; ones that confirm or contradict a
+    // change still being applied only at debug.
     emitUpdates() {
         const aircon = this.state.aircons['ac1'];
         const previous = this.statePrevious.aircons['ac1'];
         const requested = this.getRequested();
         const constantZones = this.getConstantZones();
 
-        // Changes the system made by itself are logged at info; ones that confirm
-        // or contradict a change still being applied only at debug.
         const report = (path, value, message) => {
             const expected = path.reduce((obj, key) => obj?.[key], requested);
             if (expected === undefined) {
@@ -437,52 +597,53 @@ class MyAir extends EventEmitter {
             }
         };
 
-        const systemChanged = aircon.info.state !== previous.info.state;
+        const stateChanged = aircon.info.state !== previous.info.state;
         const modeChanged = aircon.info.mode !== previous.info.mode;
-        if (systemChanged) report(['info', 'state'], aircon.info.state, `system ${aircon.info.state}`);
+        if (stateChanged) report(['info', 'state'], aircon.info.state, `system ${aircon.info.state}`);
         if (modeChanged) report(['info', 'mode'], aircon.info.mode, `mode ${aircon.info.mode}`);
-        if (systemChanged || modeChanged) {
-            this.emit('SystemMode', this.getSystemMode(false), this.getSystemState(false) ? 'on' : 'off');
-        }
+        if (stateChanged || modeChanged) this.emit('System');
 
         for (const zone in aircon.zones) {
             const now = aircon.zones[zone];
             const before = previous.zones?.[zone] ?? {};
             const name = this.zonestr(zone);
-            let modeUpdate = systemChanged || modeChanged;
+            let changed = false;
 
-            // Zone Open/Close (only update when the system is on because otherwise the UI is mis-representative of the system state)
-            if (aircon.info.state == 'on' && now.state != before.state) {
-                const automatic = constantZones.has(zone) && requested.zones?.[zone]?.state === undefined;
-                if (automatic) {
-                    this.log.info(`MyAir ${now.state === 'open' ? 'opened' : 'closed'} constant zone ${name} automatically`);
-                } else {
-                    report(['zones', zone, 'state'], now.state, `zone ${name} ${now.state === 'open' ? 'open' : 'closed'}`);
+            if (now.state != before.state) {
+                changed = true;
+                // Only logged while the system is on: zones are shown closed while it is off
+                if (aircon.info.state == 'on') {
+                    const automatic = constantZones.has(zone) && requested.zones?.[zone]?.state === undefined;
+                    if (automatic) {
+                        this.log.info(`MyAir ${now.state === 'open' ? 'opened' : 'closed'} constant zone ${name} automatically`);
+                    } else {
+                        report(['zones', zone, 'state'], now.state, `zone ${name} ${now.state === 'open' ? 'open' : 'closed'}`);
+                    }
                 }
-                modeUpdate = true;
-            }
-            if (modeUpdate) {
-                this.emit('Mode', zone, this.getMode(zone, false));
             }
             if (now.measuredTemp != before.measuredTemp) {
+                changed = true;
                 this.log.debug(`MyAir reports zone ${name} temperature ${now.measuredTemp}°C`);
-                this.emit('MeasuredTemp', zone, this.getMeasuredTemp(zone, false));
             }
             if (now.setTemp != before.setTemp) {
+                changed = true;
                 report(['zones', zone, 'setTemp'], now.setTemp, `zone ${name} set temperature ${now.setTemp}°C`);
-                this.emit('SetTemp', zone, this.getSetTemp(zone, false));
             }
+            if (now.value != before.value) {
+                changed = true;
+                this.log.debug(`MyAir reports zone ${name} airflow ${now.value}%`);
+            }
+            if (changed) this.emit('Zone', zone);
         }
-
-        this.statePrevious = this.state;
     }
 
     getMeasuredTemp(zone, poll = true) {
         if (poll) this.getAPI();
 
-        this.log.debug(`Returning measured temperature for zone ${this.zonestr(zone)} (${this.state.aircons['ac1'].zones[zone].measuredTemp})`);
+        const measuredTemp = this.state.aircons['ac1'].zones[zone].measuredTemp;
+        this.log.debug(`Returning measured temperature for zone ${this.zonestr(zone)} (${measuredTemp})`);
 
-        return this.state.aircons['ac1'].zones[zone].measuredTemp;
+        return measuredTemp;
     }
 
     getSetTemp(zone, poll = true) {
@@ -494,12 +655,15 @@ class MyAir extends EventEmitter {
         return setTemp;
     }
 
-    setTemp(zone, temperature) {
-        this.log.info(`Setting zone ${this.zonestr(zone)} temperature ${this.getView().zones[zone].setTemp}°C → ${temperature}°C`);
+    // MyAir takes whole degrees only and drops a fraction (stores 23 for 23.5);
+    // the plugin does the same, else the check after sending would report it
+    // unapplied. Measured temperatures do have halves and are not changed.
+    setTemp(zone, requested) {
+        const temperature = Math.trunc(Number(requested));
+        const rounded = temperature !== Number(requested) ? ` (${requested}°C; MyAir takes whole degrees)` : '';
+        this.log.info(`Setting zone ${this.zonestr(zone)} temperature ${this.getView().zones[zone].setTemp}°C → ${temperature}°C${rounded}`);
 
-        this.setAPI(
-            `{"ac1":{"zones":{"${zone}":{"setTemp":"${temperature}"}}}}`
-        );
+        this.queueChanges({ ac1: { zones: { [zone]: { setTemp: temperature } } } });
     }
 
     getSystemState(poll = true) {
@@ -525,16 +689,17 @@ class MyAir extends EventEmitter {
         }
 
         this.log.info(`Setting system mode ${mode}`);
-        this.setAPI(JSON.stringify({ ac1: { info: { mode } } }));
-        this.emit('SystemMode', mode, this.getView().info.state);
+        this.queueChanges({ ac1: { info: { mode } } });
+        this.emit('System');
     }
 
     setSystemState(state) {
         this.log.info(`Turning system ${state ? 'on' : 'off'}`);
-        this.setAPI(JSON.stringify({ ac1: { info: { state: state ? 'on' : 'off' } } }));
-        this.emit('SystemMode', this.getView().info.mode, state ? 'on' : 'off');
+        this.queueChanges({ ac1: { info: { state: state ? 'on' : 'off' } } });
+        this.emit('System');
     }
 
+    // Whether a zone is shown as on: open while the system is on.
     getState(zone, poll = true) {
         if (poll) this.getAPI();
 
@@ -546,8 +711,8 @@ class MyAir extends EventEmitter {
         return state;
     }
 
-    setState(zone, state, poll = true) {
-        // if (poll) this.getAPI();
+    setState(zone, state) {
+        if (this.ignoreFollowingZone(zone, state ? 'open' : 'close')) return;
 
         const info = {};
         const zoneState = { state: state ? 'open' : 'close' };
@@ -559,19 +724,20 @@ class MyAir extends EventEmitter {
                 info.state = 'on';
             }
         } else {
-            const currentZoneNumber = Number(zones[zone].number ?? zone.match(/\d+/)?.[0]);
+            // MyAir reopens the MyZone if it is closed; moving the MyZone to
+            // another open zone first lets the close stay.
+            const currentZoneNumber = this.zoneNumber(zone);
             if (Number(aircon.info.myZone) === currentZoneNumber) {
-                const replacement = Object.entries(zones).find(([zoneId, zoneInfo]) =>
+                const replacement = Object.keys(zones).find(zoneId =>
                     zoneId !== zone &&
-                    zoneInfo.type > 0 &&
-                    zoneInfo.state === 'open' &&
-                    Number.isFinite(zoneInfo.measuredTemp) &&
-                    zoneInfo.measuredTemp > 0
+                    this.isTemperatureZone(zoneId) &&
+                    zones[zoneId].state === 'open' &&
+                    Number.isFinite(zones[zoneId].measuredTemp) &&
+                    zones[zoneId].measuredTemp > 0
                 );
 
                 if (replacement) {
-                    const [replacementId, replacementInfo] = replacement;
-                    info.myZone = Number(replacementInfo.number ?? replacementId.match(/\d+/)?.[0]);
+                    info.myZone = this.zoneNumber(replacement);
                     this.log.info(`Moving MyZone from zone ${currentZoneNumber} to zone ${info.myZone} before closing it`);
                 } else {
                     this.log.warn(`Cannot move MyZone away from zone ${currentZoneNumber}; no other open temperature-controlled zone has a valid measured temperature`);
@@ -579,12 +745,15 @@ class MyAir extends EventEmitter {
             }
 
             // Constant zones MyAir keeps open by itself do not keep the system on;
-            // ones the user is opening right now do.
+            // ones the user is opening right now do. Zones that follow the zone
+            // being closed close with it.
             const constantZones = this.getConstantZones();
             const requestedZones = this.getRequested().zones ?? {};
+            const followers = this.followers(zone);
             const allZonesOff = Object.entries(zones)
                 .every(([zoneId, zoneInfo]) => zoneId === zone || zoneInfo.state === 'close'
-                    || (constantZones.has(zoneId) && requestedZones[zoneId]?.state !== 'open'));
+                    || (constantZones.has(zoneId) && requestedZones[zoneId]?.state !== 'open')
+                    || followers.includes(zoneId));
             if (allZonesOff) {
                 info.state = 'off';
             }
@@ -598,9 +767,11 @@ class MyAir extends EventEmitter {
             changes.ac1.info = info;
         }
         changes.ac1.zones = { [zone]: zoneState };
-        this.setAPI(JSON.stringify(changes));
+        this.queueChanges(changes);
+        if (info.state) this.emit('System'); // the system switch, and other zones shown on or off with it
     }
 
+    // A zone's airflow as shown: its value while it is on, else 0.
     getAirflow(zone, poll = true) {
         if (poll) this.getAPI();
 
@@ -616,70 +787,30 @@ class MyAir extends EventEmitter {
         return value;
     }
 
-    setAirflow(zone, value, poll = true) {
-        // if (poll) this.getAPI();
+    setAirflow(zone, value) {
+        if (this.ignoreFollowingZone(zone, `airflow ${value}%`)) return value;
 
-        this.log.info(`Setting zone ${this.zonestr(zone)} airflow ${value}%`);
-
-        this.setAPI(`{"ac1":{"zones":{"${zone}":{"value":"${value}"}}}}`);
-        /*
-        if (value) {
-            if (this.state.aircons['ac1'].info.state != 'on') {
-                this.setAPI(`{"ac1":{"info":{"state":"on"}}}`);
-            }
-            if (this.state.aircons['ac1'].zones[zone].state != 'open') {
-                this.setAPI(`{"ac1":{"zones":{"${zone}":{"state":"open"}}}}`);
-            }
-            this.setAPI(`{"ac1":{"zones":{"${zone}":{"value":"${value}"}}}}`);
-        } else {
-            if (this.state.aircons['ac1'].zones[zone].state != 'close') {
-                this.setAPI(`{"ac1":{"zones":"{${zone}":{"state":"close"}}}}`);
-            }
-        }
-        */
-
-        return value;
-    }
-
-    getMode(zone, poll = true) {
-        if (poll) this.getAPI();
-
-        const aircon = this.getView();
-        let state = 0;
-
-        if (aircon.info.state == 'on' && aircon.zones[zone].state == 'open') {
-            state = 1; // For on/off zones without temperature sensors, which will be represented as switches
-
-            if (aircon.zones[zone].type == 1) { // zones with temperature sensors, which will be represented as thermostats
-                state = this.getSystemZoneMode();
-            }
+        // HomeKit sends 0 together with turning the zone off, which closes it;
+        // MyAir keeps zones at 5% or more.
+        if (!(Number(value) > 0)) {
+            this.log.debug(`Not setting zone ${this.zonestr(zone)} airflow ${value}%; closing the zone is handled by On`);
+            return value;
         }
 
-        this.log.debug(`Returning state/mode for zone ${this.zonestr(zone)} (${state})`);
+        // MyAir airflow is 5 to 100%, in steps of 5.
+        const airflow = Math.min(100, Math.max(5, Math.round(Number(value) / 5) * 5));
+        const adjusted = airflow !== Number(value) ? ` (${value}%; MyAir takes 5 to 100% in steps of 5)` : '';
+        this.log.info(`Setting zone ${this.zonestr(zone)} airflow ${airflow}%${adjusted}`);
 
-        return state;
+        this.queueChanges({ ac1: { zones: { [zone]: { value: airflow } } } });
+
+        return airflow;
     }
 
-    // Zone heating/cooling state that reflects the system mode, which is controlled
-    // independently from the zones (1 = heat, 2 = cool).
-    getSystemZoneMode() {
-        return ['cool', 'dry', 'myauto'].includes(this.getView().info.mode) ? 2 : 1;
-    }
-
-    // A zone's heat/cool/auto selection only opens the zone and off closes it; the
-    // system mode is never changed from a zone.
-    setMode(zone, mode, poll = true) {
-        // if (poll) this.getAPI();
-
-        this.log.debug(`Zone ${this.zonestr(zone)} heating/cooling state set to ${mode}; ${mode ? 'opening' : 'closing'} zone, system mode unchanged`);
-
-        this.setState(zone, Boolean(mode), poll);
-    }
-
+    // A zone for logs: "09 Kitchen", or the zone id if MyAir has no such zone.
     zonestr(zone) {
-        if (this.state.aircons?.['ac1']?.zones?.[zone]?.name) {
-            return `${zone.match(/\d+/g)} ${this.state.aircons['ac1'].zones[zone].name}`;
-        }
+        const name = this.state.aircons?.['ac1']?.zones?.[zone]?.name;
+        return name ? `${zone.match(/\d+/)?.[0] ?? zone} ${name}` : zone;
     }
 }
 

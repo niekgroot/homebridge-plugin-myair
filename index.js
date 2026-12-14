@@ -1,33 +1,35 @@
 const { MyAir } = require('./MyAir.js');
-const platformAccessory = require("./platformAccessory.js");
+const { MyAirPlugin, MyAirZoneThermostatPlugin, MyAirZoneAirflowPlugin } = require('./platformAccessory.js');
+
+const PLUGIN_NAME = 'homebridge-plugin-myair';
+const PLATFORM_NAME = 'MyAirHomebridgePlugin';
 
 module.exports = (api) => {
-    api.registerPlatform('MyAirHomebridgePlugin', MyAirHomebridgePlatform);
-}
+    api.registerPlatform(PLATFORM_NAME, MyAirHomebridgePlatform);
+};
 
 class MyAirHomebridgePlatform {
     constructor(log, config, api) {
         this.log = log;
         this.config = config;
         this.api = api;
+        this.Service = api.hap.Service;
+        this.Characteristic = api.hap.Characteristic;
+        this.accessories = []; // restored from the cache, see configureAccessory
+
         const ipAddress = config.ipAddress || '172.16.3.30';
         this.myAir = new MyAir(`http://${ipAddress}:2025`, log);
+        this.myAir.setZoneGroups(config.zoneGroups);
 
-        this.Service = this.api.hap.Service;
-        this.Characteristic = this.api.hap.Characteristic;
-
-        this.accessories = [];
-
-        this.ready = false;
-
-        this.api.on('didFinishLaunching', () => {
-            if (this.ready) this.discoverDevices();
-            this.ready = true;
-        });
-        this.myAir.on('Initialised', () => {
-            if (this.ready) this.discoverDevices();
-            this.ready = true;
-        });
+        // Accessories are set up once Homebridge has restored them from its cache
+        // and MyAir has been read (its zones are needed), in whichever order.
+        let ready = false;
+        const discoverWhenReady = () => {
+            if (ready) this.discoverDevices();
+            ready = true;
+        };
+        api.on('didFinishLaunching', discoverWhenReady);
+        this.myAir.on('Initialised', discoverWhenReady);
     }
 
     configureAccessory(accessory) {
@@ -36,69 +38,39 @@ class MyAirHomebridgePlatform {
     }
 
     discoverDevices() {
-        this.log.info(`Discovering accessories`);
+        this.log.info('Discovering accessories');
 
-        {
-            const deviceUniqueId = `MyAir`;
-            const deviceDisplayName = `Air Conditioning System`;
-            const uuid = this.api.hap.uuid.generate(deviceUniqueId);
+        this.setUpAccessory('MyAir', 'Air Conditioning System', undefined,
+            accessory => new MyAirPlugin(this, accessory, this.myAir));
 
-            const existingAccessory = this.accessories.find(accessory => accessory.UUID === uuid);
-            if (existingAccessory) {
-                this.log.info(`Restoring existing accessory from cache: ${existingAccessory.displayName}`);
-
-                new platformAccessory.MyAirPlugin(this, existingAccessory, this.myAir);
+        for (const zone of Object.keys(this.myAir.state.aircons['ac1'].zones)) {
+            if (this.myAir.isTemperatureZone(zone)) {
+                this.setUpAccessory(`MyAirZoneThermostat-${zone}`, 'Air Conditioning', zone,
+                    accessory => new MyAirZoneThermostatPlugin(this, accessory, this.myAir, zone));
             } else {
-                this.log.info(`Adding new accessory: ${deviceDisplayName}`);
-
-                const accessory = new this.api.platformAccessory(deviceDisplayName, uuid);
-                accessory.context.displayName = deviceDisplayName;
-
-                new platformAccessory.MyAirPlugin(this, accessory, this.myAir);
-                this.api.registerPlatformAccessories('homebridge-plugin-myair', 'MyAirHomebridgePlugin', [accessory]);
+                this.setUpAccessory(`MyAirZoneAirflow-${zone}`, 'Air Conditioning', zone,
+                    accessory => new MyAirZoneAirflowPlugin(this, accessory, this.myAir, zone));
             }
         }
-        for (var zone in this.myAir.state.aircons['ac1'].zones) {
-            if (this.myAir.state.aircons['ac1'].zones[zone].type == 1) {
-                const deviceUniqueId = `MyAirZoneThermostat-${zone}`;
-                const deviceDisplayName = `Air Conditioning`;
-                const uuid = this.api.hap.uuid.generate(deviceUniqueId);
+    }
 
-                const existingAccessory = this.accessories.find(accessory => accessory.UUID === uuid);
-                if (existingAccessory) {
-                    this.log.info(`Restoring existing accessory from cache: ${existingAccessory.displayName} for zone ${this.myAir.zonestr(zone)}`);
+    // Set up the accessory with this id: the cached one, or a new one that is
+    // then registered with Homebridge.
+    setUpAccessory(uniqueId, displayName, zone, create) {
+        const uuid = this.api.hap.uuid.generate(uniqueId);
+        const forZone = zone ? ` for zone ${this.myAir.zonestr(zone)}` : '';
 
-                    new platformAccessory.MyAirZoneThermostatPlugin(this, existingAccessory, this.myAir, zone);
-                } else {
-                    this.log.info(`Adding new accessory: ${deviceDisplayName} for zone ${this.myAir.zonestr(zone)}`);
-
-                    const accessory = new this.api.platformAccessory(deviceDisplayName, uuid);
-                    accessory.context.displayName = deviceDisplayName;
-
-                    new platformAccessory.MyAirZoneThermostatPlugin(this, accessory, this.myAir, zone);
-                    this.api.registerPlatformAccessories('homebridge-plugin-myair', 'MyAirHomebridgePlugin', [accessory]);
-                }
-            }
-            if (this.myAir.state.aircons['ac1'].zones[zone].type == 0) {
-                const deviceUniqueId = `MyAirZoneAirflow-${zone}`;
-                const deviceDisplayName = `Air Conditioning`;
-                const uuid = this.api.hap.uuid.generate(deviceUniqueId);
-
-                const existingAccessory = this.accessories.find(accessory => accessory.UUID === uuid);
-                if (existingAccessory) {
-                    this.log.info(`Restoring existing accessory from cache: ${existingAccessory.displayName} for zone ${this.myAir.zonestr(zone)}`);
-
-                    new platformAccessory.MyAirZoneAirflowPlugin(this, existingAccessory, this.myAir, zone);
-                } else {
-                    this.log.info(`Adding new accessory: ${deviceDisplayName} for zone ${this.myAir.zonestr(zone)}`);
-
-                    const accessory = new this.api.platformAccessory(deviceDisplayName, uuid);
-                    accessory.context.displayName = deviceDisplayName;
-
-                    new platformAccessory.MyAirZoneAirflowPlugin(this, accessory, this.myAir, zone);
-                    this.api.registerPlatformAccessories('homebridge-plugin-myair', 'MyAirHomebridgePlugin', [accessory]);
-                }
-            }
+        const cached = this.accessories.find(accessory => accessory.UUID === uuid);
+        if (cached) {
+            this.log.info(`Restoring existing accessory from cache: ${cached.displayName}${forZone}`);
+            create(cached);
+            return;
         }
+
+        this.log.info(`Adding new accessory: ${displayName}${forZone}`);
+        const accessory = new this.api.platformAccessory(displayName, uuid);
+        accessory.context.displayName = displayName;
+        create(accessory);
+        this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
     }
 }

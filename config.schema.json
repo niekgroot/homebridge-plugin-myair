@@ -11,6 +11,30 @@
         "type": "string",
         "default": "172.16.3.30",
         "description": "Address of the MyAir wall-mounted touchscreen. The API uses port 2025."
+      },
+      "zoneGroups": {
+        "title": "Zone groups",
+        "type": "array",
+        "description": "The member zones of a group follow its primary zone. Changes to member zones in HomeKit are ignored.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "title": "Group name",
+              "type": "string"
+            },
+            "primary": {
+              "title": "Primary zone id (e.g. z01)",
+              "type": "string"
+            },
+            "members": {
+              "title": "Member zone ids (e.g. z09)",
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          },
+          "required": ["primary", "members"]
+        }
       }
     },
     "required": ["ipAddress"]
