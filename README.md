@@ -13,9 +13,9 @@ With it, you can control your MyAir air conditioning from the Apple Home app, Si
 ### Screenshots
 
 <p>
-  <img src="docs/screenshot-1.png" alt="A room in the Home app showing a MyAir zone as a thermostat" width="250">
-  <img src="docs/screenshot-2.png" alt="Thermostat control for a zone, with current and target temperature" width="250">
-  <img src="docs/screenshot-3.png" alt="The MyAir system accessory with its on/off and mode switches" width="250">
+  <img src="docs/home-app-1.png" alt="A room in the Home app showing a MyAir zone as a thermostat" width="250">
+  <img src="docs/home-app-2.png" alt="Thermostat control for a zone, with current and target temperature" width="250">
+  <img src="docs/home-app-3.png" alt="The MyAir system accessory with its on/off and mode switches" width="250">
 </p>
 
 From left to right: a zone shown as a thermostat in its room, the thermostat control of a zone, and the system accessory with its on/off and mode switches.
@@ -25,6 +25,10 @@ From left to right: a zone shown as a thermostat in its room, the thermostat con
 Add **MyAirHomebridgePlugin** as a platform in Homebridge. Set the **MyAir IP address or hostname** in the Homebridge Config UI for this platform. The plugin connects to the MyAir API on port `2025`; the default is `172.16.3.30`. A stable address for the touchscreen is recommended.
 
 The custom UI sets the address and [zone groups](#zone-groups); save them with the settings window's Save button, then restart Homebridge for the running plugin to use them. **Test** reads `/getSystemData` from the address in the field (read-only) and shows OK with the number of zones, or the error. The custom UI tests the address when it opens.
+
+<p>
+  <img src="docs/plugin-configuration.png" alt="The plugin's settings in Homebridge: the MyAir address with a successful connection test, and a zone group in which the Kitchen follows the Living zone" width="400">
+</p>
 
 The platform's `name` is used as the log prefix. The custom UI sets it to `MyAir` when it creates the platform entry; for an existing entry, set `"name": "MyAir"` in the Homebridge config.
 
