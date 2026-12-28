@@ -1,6 +1,7 @@
 {
   "name": "homebridge-plugin-myair",
   "version": "1.0.1",
+  "license": "MIT",
   "description": "Homebridge plugin for Advantage Air MyAir systems",
   "main": "index.js",
   "keywords": [
