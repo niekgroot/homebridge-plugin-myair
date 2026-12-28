@@ -90,3 +90,8 @@ The MyAir HTTP API is documented in [docs/API.md](docs/API.md), with an example 
 ### Credits
 
 The initial version of this plugin was written by niekgroot. Additional functionality was added with Claude (Anthropic), including zone groups, the settings page's connection test and zone group editor, set temperature and airflow handling that follows MyAir's documented limits, live updates of zone changes made on the touchscreen, and a restructuring of the code for consistency.
+
+The platform setup in `index.js` (restoring cached accessories and adding new
+ones) follows the structure of
+[homebridge-plugin-template](https://github.com/homebridge/homebridge-plugin-template)
+by the Homebridge project (Apache-2.0).
