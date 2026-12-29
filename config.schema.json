@@ -12,6 +12,14 @@
         "default": "172.16.3.30",
         "description": "Address of the MyAir wall-mounted touchscreen. The API uses port 2025."
       },
+      "noResponseAfter": {
+        "title": "No Response after not answering for (seconds)",
+        "type": "integer",
+        "default": 30,
+        "minimum": 0,
+        "maximum": 300,
+        "description": "Until then, HomeKit shows MyAir as it was, as most gaps are short. 0: at the first status read it does not answer."
+      },
       "zoneGroups": {
         "title": "Zone groups",
         "type": "array",

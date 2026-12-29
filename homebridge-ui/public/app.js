@@ -3,8 +3,11 @@
 const PLATFORM_NAME = 'MyAirHomebridgePlugin';
 const DEFAULT_ADDRESS = '172.16.3.30';
 const DEFAULT_NAME = 'MyAir'; // shown as the log prefix
+const DEFAULT_NO_RESPONSE = 30; // seconds
 
 const addressInput = document.getElementById('ip-address');
+const noResponseInput = document.getElementById('no-response-after');
+const noResponseProblem = document.getElementById('no-response-problem');
 const testButton = document.getElementById('test-connection');
 const status = document.getElementById('request-status');
 const groupsContainer = document.getElementById('zone-groups');
@@ -72,7 +75,15 @@ function isComplete(group) {
     return Boolean(group.primary) && group.members.length > 0;
 }
 
-// Pass the address and the complete groups to the settings window.
+// The seconds entered, the default if empty, or undefined if not valid.
+function noResponseAfter() {
+    const text = noResponseInput.value.trim();
+    if (!text) return noResponseInput.validity?.badInput ? undefined : DEFAULT_NO_RESPONSE;
+    const seconds = Number(text);
+    return Number.isInteger(seconds) && seconds >= 0 && seconds <= 300 ? seconds : undefined;
+}
+
+// Pass the settings and the complete groups to the settings window.
 async function updateConfig() {
     if (!configs) return;
     let config = configs.find(entry => entry.platform === PLATFORM_NAME);
@@ -81,6 +92,12 @@ async function updateConfig() {
         configs.push(config);
     }
     config.ipAddress = addressInput.value.trim();
+
+    const seconds = noResponseAfter();
+    noResponseProblem.textContent = seconds === undefined
+        ? `Enter 0 to 300 whole seconds; until then ${DEFAULT_NO_RESPONSE} is used.` : '';
+    if (seconds === undefined || seconds === DEFAULT_NO_RESPONSE) delete config.noResponseAfter;
+    else config.noResponseAfter = seconds;
 
     const zoneGroups = groups
         .map((group, index) => ({
@@ -221,6 +238,7 @@ async function loadConfig() {
         configs = await homebridge.getPluginConfig();
         const pluginConfig = configs.find(config => config.platform === PLATFORM_NAME);
         addressInput.value = pluginConfig?.ipAddress || DEFAULT_ADDRESS;
+        noResponseInput.value = pluginConfig?.noResponseAfter ?? DEFAULT_NO_RESPONSE;
         groups = (Array.isArray(pluginConfig?.zoneGroups) ? pluginConfig.zoneGroups : []).map(group => ({
             name: typeof group?.name === 'string' ? group.name : '',
             primary: typeof group?.primary === 'string' ? group.primary : '',
@@ -261,6 +279,7 @@ async function testConnection() {
 }
 
 addressInput.addEventListener('input', updateConfig);
+noResponseInput.addEventListener('input', updateConfig);
 testButton.addEventListener('click', testConnection);
 addGroupButton.addEventListener('click', () => {
     groups.push({ name: '', primary: '', members: [] });

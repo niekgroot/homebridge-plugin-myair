@@ -26,6 +26,7 @@ class MyAirAccessory {
     startUpdating() {
         this.update();
         this.myAir.on('System', () => this.update());
+        this.myAir.on('Responding', () => this.update());
         if (this.zone) {
             this.myAir.on('Zone', zone => {
                 if (zone === this.zone) this.update();
@@ -33,7 +34,18 @@ class MyAirAccessory {
         }
     }
 
-    // A HomeKit "no response" for a value MyAir does not have.
+    // Read or set something, or No Response while MyAir does not answer.
+    responding(action) {
+        if (this.myAir.noResponse) throw this.notAvailable();
+        return action();
+    }
+
+    // Show a value in HomeKit, or No Response while MyAir does not answer.
+    show(service, characteristic, value) {
+        service.updateCharacteristic(characteristic, this.myAir.noResponse ? this.notAvailable() : value);
+    }
+
+    // A HomeKit "no response", also for a value MyAir does not have.
     notAvailable() {
         const { HapStatusError, HAPStatus } = this.platform.api.hap;
         return new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
@@ -50,20 +62,20 @@ class MyAirZoneThermostatPlugin extends MyAirAccessory {
         this.service.setCharacteristic(C.Name, 'Thermostat');
 
         this.service.getCharacteristic(C.CurrentHeatingCoolingState)
-            .onGet(() => this.heatingCoolingState(true));
+            .onGet(() => this.responding(() => this.heatingCoolingState(true)));
         this.service.getCharacteristic(C.TargetHeatingCoolingState)
-            .onGet(() => this.heatingCoolingState(true))
-            .onSet(this.handleTargetHeatingCoolingStateSet.bind(this));
+            .onGet(() => this.responding(() => this.heatingCoolingState(true)))
+            .onSet(value => this.responding(() => this.handleTargetHeatingCoolingStateSet(value)));
         this.service.getCharacteristic(C.CurrentTemperature)
-            .onGet(() => this.measuredTemp(true));
+            .onGet(() => this.responding(() => this.measuredTemp(true)));
 
         // MyAir set temperatures are 16 to 32. Half degrees are allowed, as the
         // Home app steps by 0.5 (a whole-degree step makes HAP round 23.5 back
         // up to 24); MyAir.setTemp drops the half when sending.
         this.service.getCharacteristic(C.TargetTemperature)
             .setProps({ minValue: 16, maxValue: 32, minStep: 0.5 })
-            .onGet(() => this.setTemp(true))
-            .onSet(value => this.myAir.setTemp(this.zone, value));
+            .onGet(() => this.responding(() => this.setTemp(true)))
+            .onSet(value => this.responding(() => this.myAir.setTemp(this.zone, value)));
 
         // HomeKit temperatures are always Celsius; the display unit only affects
         // how the Home app shows them, so it is just kept.
@@ -104,14 +116,14 @@ class MyAirZoneThermostatPlugin extends MyAirAccessory {
     update() {
         const C = this.Characteristic;
         const state = this.heatingCoolingState();
-        this.service.updateCharacteristic(C.CurrentHeatingCoolingState, state);
-        this.service.updateCharacteristic(C.TargetHeatingCoolingState, state);
+        this.show(this.service, C.CurrentHeatingCoolingState, state);
+        this.show(this.service, C.TargetHeatingCoolingState, state);
 
         // A sensor that is not reporting reads 0: keep the last temperature shown
         const measuredTemp = this.myAir.getMeasuredTemp(this.zone, false);
-        if (measuredTemp) this.service.updateCharacteristic(C.CurrentTemperature, measuredTemp);
+        if (measuredTemp || this.myAir.noResponse) this.show(this.service, C.CurrentTemperature, measuredTemp);
         const setTemp = Number(this.myAir.getSetTemp(this.zone, false));
-        if (setTemp) this.service.updateCharacteristic(C.TargetTemperature, setTemp);
+        if (setTemp || this.myAir.noResponse) this.show(this.service, C.TargetTemperature, setTemp);
     }
 }
 
@@ -125,20 +137,20 @@ class MyAirZoneAirflowPlugin extends MyAirAccessory {
         this.service.setCharacteristic(C.Name, 'Airflow');
 
         this.service.getCharacteristic(C.On)
-            .onGet(() => this.myAir.getState(this.zone))
-            .onSet(value => this.myAir.setState(this.zone, value));
+            .onGet(() => this.responding(() => this.myAir.getState(this.zone)))
+            .onSet(value => this.responding(() => this.myAir.setState(this.zone, value)));
         // MyAir airflow is 5 to 100% in steps of 5 (0 = off in HomeKit)
         this.service.getCharacteristic(C.RotationSpeed)
             .setProps({ minValue: 0, maxValue: 100, minStep: 5 })
-            .onGet(() => this.myAir.getAirflow(this.zone))
-            .onSet(value => this.myAir.setAirflow(this.zone, value));
+            .onGet(() => this.responding(() => this.myAir.getAirflow(this.zone)))
+            .onSet(value => this.responding(() => this.myAir.setAirflow(this.zone, value)));
 
         this.startUpdating();
     }
 
     update() {
-        this.service.updateCharacteristic(this.Characteristic.On, this.myAir.getState(this.zone, false));
-        this.service.updateCharacteristic(this.Characteristic.RotationSpeed, this.myAir.getAirflow(this.zone, false));
+        this.show(this.service, this.Characteristic.On, this.myAir.getState(this.zone, false));
+        this.show(this.service, this.Characteristic.RotationSpeed, this.myAir.getAirflow(this.zone, false));
     }
 }
 
@@ -158,8 +170,8 @@ class MyAirPlugin extends MyAirAccessory {
         this.service = this.accessory.getService(this.Service.Switch) || this.accessory.addService(this.Service.Switch);
         this.service.setCharacteristic(C.Name, 'System');
         this.service.getCharacteristic(C.On)
-            .onGet(() => this.myAir.getSystemState())
-            .onSet(value => this.myAir.setSystemState(value));
+            .onGet(() => this.responding(() => this.myAir.getSystemState()))
+            .onSet(value => this.responding(() => this.myAir.setSystemState(value)));
 
         this.modeServices = [
             ['heat', 'Heat'],
@@ -171,15 +183,15 @@ class MyAirPlugin extends MyAirAccessory {
             const service = this.accessory.getServiceById(this.Service.Switch, subtype)
                 || this.accessory.addService(this.Service.Switch, name, subtype);
             service.getCharacteristic(C.On)
-                .onGet(() => this.myAir.getSystemMode() === mode)
-                .onSet(value => {
+                .onGet(() => this.responding(() => this.myAir.getSystemMode() === mode))
+                .onSet(value => this.responding(() => {
                     if (value) {
                         this.myAir.setSystemMode(mode);
                     } else {
                         // A mode is left by choosing another: show the current mode again
                         setImmediate(() => this.update());
                     }
-                });
+                }));
             return { mode, service };
         });
 
@@ -188,10 +200,10 @@ class MyAirPlugin extends MyAirAccessory {
 
     update() {
         const C = this.Characteristic;
-        this.service.updateCharacteristic(C.On, this.myAir.getSystemState(false));
+        this.show(this.service, C.On, this.myAir.getSystemState(false));
         const mode = this.myAir.getSystemMode(false);
         for (const { mode: serviceMode, service } of this.modeServices) {
-            service.updateCharacteristic(C.On, serviceMode === mode);
+            this.show(service, C.On, serviceMode === mode);
         }
     }
 }

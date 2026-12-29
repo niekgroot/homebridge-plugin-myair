@@ -18,7 +18,7 @@ class MyAirHomebridgePlatform {
         this.accessories = []; // restored from the cache, see configureAccessory
 
         const ipAddress = config.ipAddress || '172.16.3.30';
-        this.myAir = new MyAir(`http://${ipAddress}:2025`, log);
+        this.myAir = new MyAir(`http://${ipAddress}:2025`, log, { noResponseAfter: config.noResponseAfter });
         this.myAir.setZoneGroups(config.zoneGroups);
 
         // Accessories are set up once Homebridge has restored them from its cache

@@ -1,7 +1,7 @@
 const EventEmitter = require('events');
 
 class MyAir extends EventEmitter {
-    constructor(url, log) {
+    constructor(url, log, { noResponseAfter } = {}) {
         super();
         // Homebridge logger: adds timestamp and plugin prefix; debug only shows in debug mode
         this.log = log ?? {
@@ -16,7 +16,10 @@ class MyAir extends EventEmitter {
         this.SEND_INTERVAL = 15000;     // minimum time between sends, for MyAir to apply changes
         this.POLL_INTERVAL = 3000;
         this.BACKGROUND_POLL_INTERVAL = 15000;
-        this.FAILURES_BEFORE_WARNING = 3; // failed status reads in a row before warning
+        // MyAir is shown as it was until it has not answered for this long; then
+        // HomeKit shows No Response
+        const seconds = Number(noResponseAfter ?? 30);
+        this.NO_RESPONSE_AFTER = (seconds >= 0 && seconds <= 300 ? seconds : 30) * 1000;
 
         this.url = url;
         this.state = {};
@@ -32,8 +35,8 @@ class MyAir extends EventEmitter {
         this.pollInFlight = false;
         this.initialised;
         this.lastPollAt;
-        this.connected;
-        this.failedPolls = 0;           // failed status reads in a row
+        this.silentSince;               // when MyAir stopped answering
+        this.noResponse = false;        // shown in HomeKit as No Response
         this.lastUnexpectedResponse;    // shape of the last unexpected response that was logged
         this.zoneGroups = [];           // [{ name, primary, members }], see setZoneGroups
         this.groupTargets = {};         // member zone id -> what it was last set to follow, see syncZoneGroups
@@ -41,7 +44,8 @@ class MyAir extends EventEmitter {
 
         // Events for the accessories, which read the values they show with the
         // getters below: 'Initialised' (first status read), 'System' (system
-        // on/off or mode), 'Zone' (zone id: anything about that zone). Every zone
+        // on/off or mode), 'Zone' (zone id: anything about that zone), 'Responding'
+        // (noResponse changed). Every zone
         // accessory listens to 'System' and 'Zone', so lift Node's default limit
         // of 10 listeners per event.
         this.setMaxListeners(100);
@@ -142,27 +146,31 @@ class MyAir extends EventEmitter {
     }
 
     // MyAir occasionally answers with something other than its system data, and
-    // is fine again at the next read. A single failed read keeps the last good
-    // state and is retried shortly; only several in a row count as a lost
-    // connection.
+    // is fine again at the next read. A failed read keeps the last good state and
+    // is retried shortly; only after NO_RESPONSE_AFTER does HomeKit show No Response.
     reportPollFailed(reason) {
-        this.failedPolls++;
-        if (this.failedPolls === this.FAILURES_BEFORE_WARNING) {
-            this.log.warn(`Cannot reach MyAir at ${this.url} (${reason}, ${this.failedPolls} reads in a row); will keep retrying`);
-            this.connected = false;
-        } else {
-            this.log.debug(`MyAir status read failed (${reason}, ${this.failedPolls} in a row)`);
-        }
+        const now = Date.now();
+        this.silentSince ??= now;
+        this.log.debug(`MyAir status read failed (${reason})`);
+        if (this.noResponse || now - this.silentSince < this.NO_RESPONSE_AFTER) return;
+        this.noResponse = true;
+        const seconds = Math.round((now - this.silentSince) / 1000);
+        this.log.warn(`No answer from MyAir at ${this.url}${seconds ? ` for ${seconds} seconds` : ''} (${reason}); HomeKit shows No Response`);
+        this.emit('Responding');
     }
 
+    // MyAir answered: end a gap, and log it
     reportConnected() {
-        if (this.connected === false) {
-            this.log.info(`Connection to MyAir at ${this.url} restored`);
-        } else if (this.failedPolls > 0) {
-            this.log.debug(`MyAir status read succeeded after ${this.failedPolls} failed`);
+        if (this.silentSince === undefined) return;
+        const seconds = Math.round((Date.now() - this.silentSince) / 1000);
+        this.silentSince = undefined;
+        if (!this.noResponse) {
+            this.log.debug(`MyAir did not answer for ${seconds} seconds`);
+            return;
         }
-        this.connected = true;
-        this.failedPolls = 0;
+        this.noResponse = false;
+        this.log.info(`MyAir is answering again, after ${seconds} seconds without an answer`);
+        this.emit('Responding');
     }
 
     // Log what MyAir returned instead of its system data, to find out what it is.
