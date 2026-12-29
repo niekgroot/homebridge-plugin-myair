@@ -28,13 +28,46 @@ class MyAirHomebridgePlatform {
             if (ready) this.discoverDevices();
             ready = true;
         };
-        api.on('didFinishLaunching', discoverWhenReady);
+        api.on('didFinishLaunching', () => {
+            if (!this.myAir.initialised) this.holdCachedAccessories();
+            discoverWhenReady();
+        });
         this.myAir.on('Initialised', discoverWhenReady);
     }
 
     configureAccessory(accessory) {
         this.log.info('Loading accessory from cache:', accessory.displayName);
         this.accessories.push(accessory);
+    }
+
+    // Until MyAir first answers, its zones are not known and the accessories are
+    // not set up. Those from the cache show their last values, then No Response
+    // as they would later, and refuse changes, which could not be sent. Setting
+    // an accessory up replaces these handlers.
+    holdCachedAccessories() {
+        const { HapStatusError, HAPStatus } = this.api.hap;
+        const failure = () => new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+        const names = [this.Characteristic.Name.UUID, this.Characteristic.ConfiguredName.UUID];
+        const held = this.accessories
+            .flatMap(accessory => accessory.services)
+            .filter(service => service.UUID !== this.Service.AccessoryInformation.UUID)
+            .flatMap(service => service.characteristics)
+            .filter(characteristic => !names.includes(characteristic.UUID));
+
+        for (const characteristic of held) {
+            characteristic.onGet(() => {
+                if (this.myAir.noResponse) throw failure();
+                return characteristic.value;
+            });
+            characteristic.onSet(() => {
+                this.log.warn('Change not sent: MyAir has not answered yet');
+                throw failure();
+            });
+        }
+        this.myAir.on('Responding', () => {
+            if (!this.myAir.noResponse || this.myAir.initialised) return;
+            for (const characteristic of held) characteristic.updateValue(failure());
+        });
     }
 
     discoverDevices() {

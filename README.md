@@ -77,7 +77,7 @@ Accessories show the current values from startup, and are updated whenever a sta
 
 The status is read at startup and every 15 seconds in the background. When HomeKit requests values (e.g. when the Home app is opened) and before sending changes, it is read at most once every 3 seconds, and once 15 seconds after each send.
 
-A read that fails is retried after 3 seconds, and HomeKit keeps showing the last values. When MyAir has not answered for 30 seconds (`"noResponseAfter"`: `0` to `300`, in the plugin's settings), HomeKit shows **No Response**, and changes made in HomeKit are refused, until MyAir answers again.
+A read that fails is retried after 3 seconds, and HomeKit keeps showing the last values. When MyAir has not answered for 30 seconds (`"noResponseAfter"`: `0` to `300`, in the plugin's settings), HomeKit shows **No Response**, and changes made in HomeKit are refused, until MyAir answers again. The same goes for a MyAir that does not answer when Homebridge starts; changes are then refused from the start.
 
 ### API
 
