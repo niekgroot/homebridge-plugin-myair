@@ -16,6 +16,26 @@
     <div class="mt-2" id="request-status" role="status" aria-live="polite"></div>
   </div>
 
+  <h4 class="mt-4">Options</h4>
+  <div class="form-check mb-2">
+    <input class="form-check-input" id="boost-switch" type="checkbox">
+    <label class="form-check-label" for="boost-switch">Show a Boost switch</label>
+    <div class="note">Boost sets the fan to high and closes the constant zones without a temperature sensor, until every open zone is
+      within 1°C of its set temperature. Then the fan and those zones go back to what they were.</div>
+  </div>
+  <div class="form-check mb-2">
+    <input class="form-check-input" id="turn-on-with-zone" type="checkbox">
+    <label class="form-check-label" for="turn-on-with-zone">Turn the system on when a zone is turned on</label>
+    <div class="note">When off, a zone turned on while the system is off is opened, and shown as on once the system is on. Turning
+      off the last zone turns the system off either way.</div>
+  </div>
+  <div class="form-check mb-2">
+    <input class="form-check-input" id="constant-zone-control" type="checkbox">
+    <label class="form-check-label" for="constant-zone-control">Allow control of constant zones</label>
+    <div class="note">When off, changes to constant zones in HomeKit are ignored. MyAir opens and closes them when it needs to either
+      way.</div>
+  </div>
+
   <h4 class="mt-4">Zone groups</h4>
   <p class="note">
     The member zones of a group follow its primary zone: whenever the primary zone changes, the plugin sets them open

@@ -1,7 +1,13 @@
 const EventEmitter = require('events');
 
+// MyAir's fan settings and the top of the HomeKit speed band for each: up to 33%
+// is low, up to 66% medium, above that high.
+const FAN_SPEEDS = { low: 33, medium: 66, high: 100 };
+// Boost ends when every zone is this close to its set temperature (°C)
+const BOOST_MARGIN = 1;
+
 class MyAir extends EventEmitter {
-    constructor(url, log, { noResponseAfter } = {}) {
+    constructor(url, log, { noResponseAfter, turnOnWithZone, constantZoneControl } = {}) {
         super();
         // Homebridge logger: adds timestamp and plugin prefix; debug only shows in debug mode
         this.log = log ?? {
@@ -20,6 +26,10 @@ class MyAir extends EventEmitter {
         // HomeKit shows No Response
         const seconds = Number(noResponseAfter ?? 30);
         this.NO_RESPONSE_AFTER = (seconds >= 0 && seconds <= 300 ? seconds : 30) * 1000;
+
+        // Options, both on unless switched off in the settings
+        this.turnOnWithZone = turnOnWithZone !== false;           // opening a zone turns the system on
+        this.constantZoneControl = constantZoneControl !== false; // HomeKit can open and close constant zones
 
         this.url = url;
         this.state = {};
@@ -41,10 +51,11 @@ class MyAir extends EventEmitter {
         this.zoneGroups = [];           // [{ name, primary, members }], see setZoneGroups
         this.groupTargets = {};         // member zone id -> what it was last set to follow, see syncZoneGroups
         this.syncingGroups = false;
+        this.boost;                     // while Boost is on: { fan, closed }, what to go back to, see startBoost
 
         // Events for the accessories, which read the values they show with the
         // getters below: 'Initialised' (first status read), 'System' (system
-        // on/off or mode), 'Zone' (zone id: anything about that zone), 'Responding'
+        // on/off, mode or fan), 'Boost' (started or ended), 'Zone' (zone id: anything about that zone), 'Responding'
         // (noResponse changed). Every zone
         // accessory listens to 'System' and 'Zone', so lift Node's default limit
         // of 10 listeners per event.
@@ -126,6 +137,7 @@ class MyAir extends EventEmitter {
                         this.emitUpdates();
                     }
                     this.syncZoneGroups();
+                    this.checkBoost();
                 } else {
                     this.logUnexpectedResponse(data);
                     this.reportPollFailed('the response is not valid MyAir system data');
@@ -216,6 +228,7 @@ class MyAir extends EventEmitter {
 
         // A change to a primary zone is sent together with its members following it.
         if (!this.syncingGroups) this.syncZoneGroups();
+        this.checkBoost();
     }
 
     mergeChanges(target, changes) {
@@ -434,6 +447,7 @@ class MyAir extends EventEmitter {
         this.sent = undefined;
         this.holdTimer = undefined;
         this.refreshAccessories();
+        this.checkBoost();
         if (!this.pendingChangesTimer) this.flushChanges();
     }
 
@@ -531,6 +545,15 @@ class MyAir extends EventEmitter {
         return true;
     }
 
+    // HomeKit changes to a constant zone are ignored if the settings say so.
+    ignoreConstantZone(zone, what) {
+        if (this.constantZoneControl || !this.getConstantZones().has(zone)) return false;
+
+        this.log.info(`Ignoring ${what} for constant zone ${this.zonestr(zone)}: constant zone control is off in the settings`);
+        setImmediate(() => this.emit('Zone', zone));
+        return true;
+    }
+
     // The zones that follow this zone, if it is the primary zone of a group.
     followers(zone) {
         return this.zoneGroups.find(entry => entry.primary === zone)?.members ?? [];
@@ -609,7 +632,9 @@ class MyAir extends EventEmitter {
         const modeChanged = aircon.info.mode !== previous.info.mode;
         if (stateChanged) report(['info', 'state'], aircon.info.state, `system ${aircon.info.state}`);
         if (modeChanged) report(['info', 'mode'], aircon.info.mode, `mode ${aircon.info.mode}`);
-        if (stateChanged || modeChanged) this.emit('System');
+        const fanChanged = aircon.info.fan !== previous.info.fan;
+        if (fanChanged) report(['info', 'fan'], aircon.info.fan, `fan ${aircon.info.fan}`);
+        if (stateChanged || modeChanged || fanChanged) this.emit('System');
 
         for (const zone in aircon.zones) {
             const now = aircon.zones[zone];
@@ -707,6 +732,154 @@ class MyAir extends EventEmitter {
         this.emit('System');
     }
 
+    // Whether MyAir sets the fan speed itself: MyFan (autoAA), or the aircon
+    // unit's own auto on a system without MyFan.
+    isFanAuto() {
+        return /^auto/i.test(this.getView().info.fan);
+    }
+
+    // The airflow of the open zones as a percentage of all zones being fully open.
+    // MyAir does not report the fan speed in MyFan, only that it follows the open
+    // zones, so this is an indication of it.
+    estimateFanSpeed() {
+        const zones = Object.values(this.getView().zones);
+        const airflow = zones
+            .filter(zone => zone.state === 'open')
+            .reduce((total, zone) => total + (Number(zone.value) || 0), 0);
+        return zones.length ? Math.min(100, Math.round(airflow / zones.length)) : 0;
+    }
+
+    // The fan speed as shown: 0 while the system is off, an estimate in MyFan,
+    // else the top of the low, medium or high band.
+    getFanSpeed(poll = true) {
+        if (poll) this.getAPI();
+
+        const { state, fan } = this.getView().info;
+        if (state !== 'on') return 0;
+        return this.isFanAuto() ? this.estimateFanSpeed() : FAN_SPEEDS[fan] ?? 0;
+    }
+
+    fanForSpeed(speed) {
+        return Object.keys(FAN_SPEEDS).find(fan => speed <= FAN_SPEEDS[fan]) ?? 'high';
+    }
+
+    // Set the fan to low, medium or high. Ignored in MyFan, which sets it itself;
+    // 0 is ignored too, as the fan runs while the system is on.
+    setFanSpeed(speed) {
+        setImmediate(() => this.emit('System')); // shows the speed of the band, or the actual one again
+        if (this.isFanAuto()) {
+            this.log.info(`Ignoring fan speed ${speed}%: MyFan sets the fan speed; turn MyFan off first`);
+            return;
+        }
+        if (!(Number(speed) > 0)) return;
+
+        const fan = this.fanForSpeed(Number(speed));
+        if (fan === this.getView().info.fan) return;
+        this.log.info(`Setting fan ${fan} (${speed}%)`);
+        this.queueChanges({ ac1: { info: { fan } } });
+    }
+
+    // MyFan on or off. Off goes to the speed nearest to what MyFan was estimated at.
+    setFanAuto(on) {
+        if (Boolean(on) === this.isFanAuto()) return;
+
+        const auto = this.state.aircons['ac1'].info.aaAutoFanModeEnabled ? 'autoAA' : 'auto';
+        const fan = on ? auto : this.fanForSpeed(this.estimateFanSpeed());
+        this.log.info(`Turning MyFan ${on ? 'on' : 'off'} (fan ${fan})`);
+        this.queueChanges({ ac1: { info: { fan } } });
+        this.emit('System');
+    }
+
+    // The open temperature-controlled zones that are still more than BOOST_MARGIN
+    // from their set temperature. While cooling or heating only the side still to
+    // go counts: a zone that is past its set temperature is there.
+    zonesAwayFromTarget() {
+        const { info, zones } = this.getView();
+        const mode = info.mode === 'myauto' ? info.myAutoModeCurrentSetMode : info.mode;
+        return Object.keys(zones).filter(zone => {
+            const measured = Number(zones[zone].measuredTemp);
+            const target = Number(zones[zone].setTemp);
+            // A sensor that is not reporting reads 0
+            if (zones[zone].state !== 'open' || !this.isTemperatureZone(zone) || !(measured > 0) || !(target > 0)) return false;
+            const above = measured - target;
+            const gap = mode === 'cool' || mode === 'dry' ? above : mode === 'heat' ? -above : Math.abs(above);
+            return gap > BOOST_MARGIN;
+        });
+    }
+
+    // Boost: the fan on high and the constant zones closed, until every open
+    // temperature-controlled zone is close to its set temperature. The constant
+    // zones are closed once: MyAir may open them again when it needs them. One
+    // with temperature control is left alone, as it is being heated or cooled too.
+    startBoost() {
+        if (this.boost) return;
+
+        const { info, zones } = this.getView();
+        const away = this.zonesAwayFromTarget();
+        if (info.state !== 'on' || away.length === 0) {
+            const reason = info.state !== 'on' ? 'the system is off'
+                : `no open zone is more than ${BOOST_MARGIN}°C from its set temperature`;
+            this.log.info(`Not starting Boost: ${reason}`);
+            setImmediate(() => this.emit('System'));
+            return;
+        }
+
+        const closed = [...this.getConstantZones()]
+            .filter(zone => zones[zone].state === 'open' && !this.isTemperatureZone(zone));
+        const closing = closed.length ? `, closing constant zone ${closed.map(zone => this.zonestr(zone)).join(', ')}` : '';
+        this.log.info(`Starting Boost: fan high${closing}, until zone ${away.map(zone => this.zonestr(zone)).join(', ')} is within ${BOOST_MARGIN}°C`);
+
+        this.boost = { fan: info.fan, closed };
+        const changes = { info: { fan: 'high' } };
+        if (closed.length) changes.zones = Object.fromEntries(closed.map(zone => [zone, { state: 'close' }]));
+        this.queueChanges({ ac1: changes });
+        this.emit('Boost');
+        this.emit('System');
+        for (const zone of closed) this.emit('Zone', zone);
+    }
+
+    // Go back to the fan setting from before Boost, unless it was changed since,
+    // and open the constant zones that Boost closed.
+    endBoost(reason, { keepFan = false } = {}) {
+        if (!this.boost) return;
+
+        const { fan, closed } = this.boost;
+        this.boost = undefined;
+        const { zones } = this.getView();
+        const opening = closed.filter(zone => zones[zone]?.state === 'close');
+        this.log.info(`Ending Boost: ${reason}`);
+
+        const changes = {};
+        if (!keepFan) changes.info = { fan };
+        if (opening.length) changes.zones = Object.fromEntries(opening.map(zone => [zone, { state: 'open' }]));
+        if (Object.keys(changes).length) this.queueChanges({ ac1: changes });
+        this.emit('Boost');
+        this.emit('System');
+        for (const zone of opening) this.emit('Zone', zone);
+    }
+
+    // End Boost when it is done, or when the user changed the fan or turned the
+    // system off, in HomeKit or on the touchscreen.
+    checkBoost() {
+        if (!this.boost) return;
+
+        const { info } = this.getView();
+        if (info.fan !== 'high') {
+            this.endBoost(`the fan is on ${info.fan}`, { keepFan: true });
+        } else if (info.state !== 'on') {
+            this.endBoost('the system is off');
+        } else if (this.zonesAwayFromTarget().length === 0) {
+            this.endBoost(`every open zone is within ${BOOST_MARGIN}°C of its set temperature`);
+        }
+    }
+
+    // Continue a Boost that was on when Homebridge stopped.
+    resumeBoost(boost) {
+        this.boost = { fan: boost.fan, closed: [...boost.closed] };
+        this.log.info('Boost was on when Homebridge stopped');
+        this.checkBoost();
+    }
+
     // Whether a zone is shown as on: open while the system is on.
     getState(zone, poll = true) {
         if (poll) this.getAPI();
@@ -720,7 +893,14 @@ class MyAir extends EventEmitter {
     }
 
     setState(zone, state) {
-        if (this.ignoreFollowingZone(zone, state ? 'open' : 'close')) return;
+        const what = state ? 'open' : 'close';
+        if (this.ignoreFollowingZone(zone, what) || this.ignoreConstantZone(zone, what)) return;
+
+        // A constant zone the user changes during Boost is theirs: Boost leaves it so
+        if (this.boost?.closed.includes(zone)) {
+            this.boost.closed = this.boost.closed.filter(zoneId => zoneId !== zone);
+            this.emit('Boost');
+        }
 
         const info = {};
         const zoneState = { state: state ? 'open' : 'close' };
@@ -729,7 +909,12 @@ class MyAir extends EventEmitter {
 
         if (state) {
             if (aircon.info.state !== 'on') {
-                info.state = 'on';
+                if (this.turnOnWithZone) {
+                    info.state = 'on';
+                } else {
+                    this.log.info(`The system stays off: zone ${this.zonestr(zone)} is shown as on once the system is on`);
+                    setImmediate(() => this.emit('Zone', zone));
+                }
             }
         } else {
             // MyAir reopens the MyZone if it is closed; moving the MyZone to
@@ -796,7 +981,7 @@ class MyAir extends EventEmitter {
     }
 
     setAirflow(zone, value) {
-        if (this.ignoreFollowingZone(zone, `airflow ${value}%`)) return value;
+        if (this.ignoreFollowingZone(zone, `airflow ${value}%`) || this.ignoreConstantZone(zone, `airflow ${value}%`)) return value;
 
         // HomeKit sends 0 together with turning the zone off, which closes it;
         // MyAir keeps zones at 5% or more.

@@ -20,6 +20,23 @@
         "maximum": 300,
         "description": "Until then, HomeKit shows MyAir as it was, as most gaps are short. 0: at the first status read it does not answer."
       },
+      "boostSwitch": {
+        "title": "Show a Boost switch",
+        "type": "boolean",
+        "default": false,
+        "description": "Sets the fan to high and closes the constant zones, until the open zones are within 1°C of their set temperature."
+      },
+      "turnOnWithZone": {
+        "title": "Turn the system on when a zone is turned on",
+        "type": "boolean",
+        "default": true
+      },
+      "constantZoneControl": {
+        "title": "Allow control of constant zones",
+        "type": "boolean",
+        "default": true,
+        "description": "When off, changes to constant zones in HomeKit are ignored. MyAir opens and closes them when it needs to either way."
+      },
       "zoneGroups": {
         "title": "Zone groups",
         "type": "array",
@@ -49,6 +66,9 @@
   },
   "layout": [
     "ipAddress",
+    "boostSwitch",
+    "turnOnWithZone",
+    "constantZoneControl",
     "zoneGroups",
     {
       "type": "fieldset",

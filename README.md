@@ -7,6 +7,7 @@ This plugin connects Homebridge to an Advantage Air MyAir system through the wal
 With it, you can control your MyAir air conditioning from the Apple Home app, Siri and HomeKit automations:
 
 - Turn the system on and off and choose its mode (Heat, Cool, Dry or MyAuto).
+- Set the fan speed or MyFan, and optionally boost the airflow until the zones are close to their set temperature.
 - Open and close zones, and set the target temperature of each temperature-controlled zone or the airflow of other zones.
 - See each zone's measured temperature, and changes made on the MyAir touchscreen or by MyAir itself.
 
@@ -24,7 +25,7 @@ From left to right: a zone shown as a thermostat in its room, the thermostat con
 
 Add **MyAirHomebridgePlugin** as a platform in Homebridge. Set the **MyAir IP address or hostname** in the Homebridge Config UI for this platform. The plugin connects to the MyAir API on port `2025`; the default is `172.16.3.30`. A stable address for the touchscreen is recommended.
 
-The custom UI sets the address, [zone groups](#zone-groups) and, under **Advanced**, how long MyAir may go without answering before HomeKit shows No Response; save them with the settings window's Save button, then restart Homebridge for the running plugin to use them. **Test** reads `/getSystemData` from the address in the field (read-only) and shows OK with the number of zones, or the error. The custom UI tests the address when it opens.
+The custom UI sets the address, the [options](#options), [zone groups](#zone-groups) and, under **Advanced**, how long MyAir may go without answering before HomeKit shows No Response; save them with the settings window's Save button, then restart Homebridge for the running plugin to use them. **Test** reads `/getSystemData` from the address in the field (read-only) and shows OK with the number of zones, or the error. The custom UI tests the address when it opens.
 
 <p>
   <img src="docs/plugin-configuration.png" alt="The plugin's settings in Homebridge: the MyAir address with a successful connection test, and a zone group in which the Kitchen follows the Living zone" width="400">
@@ -35,13 +36,26 @@ The platform's `name` is used as the log prefix. The custom UI sets it to `MyAir
 ### Accessories and controls
 
 - The system accessory provides a System switch (on while the aircon is on) and separate switches for the Heat, Cool, Dry, and MyAuto modes. The system mode is only changed here: a mode is left by choosing another, so turning off the current mode's switch shows it on again.
+- The system accessory also has a fan, on while the system is on, and a **MyFan** switch, on while MyAir sets the fan speed itself. With MyFan off, a Rotation Speed up to 33% sets the fan to low, up to 66% to medium and above that to high, shown as 33, 66 and 100%. With MyFan on, the speed cannot be set, and shows an estimate: MyAir does not report the actual speed, only that MyFan follows the open zones, so it is the airflow of the open zones as a percentage of all zones being fully open. Turning MyFan off sets the speed nearest to that estimate. Turning the fan itself on or off does nothing; use the System switch. To set a speed from an automation while MyFan is on, turn MyFan off in an earlier step, as changes in one scene can arrive in any order.
 - Zones with temperature control (any zone `type` other than 0) are exposed as thermostats, with current temperature and target temperature. MyAir takes whole-degree set temperatures (16–32°C): a half degree set in HomeKit is dropped when sending (23.5 is sent as 23), as MyAir itself does. Measured temperatures are shown as MyAir reports them, halves included. Their heating/cooling mode reflects the system mode as Heat or Cool, as HomeKit's current state has no Auto: Dry shows as Cool and MyAuto as Heat. Selecting Heat, Cool or Auto only opens the zone, Off closes it, and the control reverts to the system mode, so a zone cannot change the mode of the whole system.
 - The accessory of a zone with temperature control also has a fan that shows its airflow: on while the zone is open, with Rotation Speed as its current airflow. It is feedback only, as MyAir sets the airflow to reach the target temperature: changes to it in HomeKit are ignored, and HomeKit shows the actual values again. Use the thermostat to open or close the zone.
 - Other zones are exposed as fans that control them. The On control opens or closes the zone, and Rotation Speed controls its airflow: MyAir takes 5 to 100% in steps of 5, so the speed control steps by 5 and other values are rounded to the nearest step (a speed of 0 only closes the zone).
-- Turning on a zone also turns on the system. Turning off the last open zone turns off the system. If the zone being closed is the active MyZone, the plugin attempts to select another open temperature-controlled zone with a valid measured temperature first.
+- Turning on a zone also turns on the system (this can be switched off, see [Options](#options)). Turning off the last open zone turns off the system. If the zone being closed is the active MyZone, the plugin attempts to select another open temperature-controlled zone with a valid measured temperature first.
 - Constant zones (`info.constant1`-`3`) are opened and closed by MyAir when it needs them, and are shown in HomeKit as MyAir reports them. MyAir appears to only treat a constant zone as opened by the user when the open arrives while the zone is closed; opening one that MyAir already opened by itself has no effect, so nothing is sent for it. MyAir keeps a constant zone open while it needs it, even if it is closed in HomeKit. Constant zones MyAir keeps open by itself do not stop the system from turning off when the last other zone is closed.
 
 The plugin currently controls the first air conditioner (`ac1`).
+
+### Options
+
+These are in the plugin's settings; restart Homebridge after changing them.
+
+- **Show a Boost switch** (`"boostSwitch"`, default `false`) adds a Boost switch to the system accessory. Boost sets the fan to high and closes the open constant zones, so that more air goes to the zones that need it.
+  - It ends by itself once every open temperature-controlled zone is within 1°C of its set temperature (or past it), and also when the switch or the system is turned off. The fan then goes back to its previous setting, MyFan included, and the constant zones Boost closed are opened again.
+  - Changing the fan during Boost, in HomeKit or on the touchscreen, ends it too, and the fan then stays as changed.
+  - The constant zones are closed once: if MyAir opens them again because it needs them, they stay open. Constant zones with temperature control are not closed.
+  - Boost does not start while the system is off, or when no open zone is more than 1°C away. It has no time limit; an automation can turn it off. It continues after a Homebridge restart.
+- **Turn the system on when a zone is turned on** (`"turnOnWithZone"`, default `true`). When off, a zone turned on while the system is off is opened in MyAir, but HomeKit shows it as off until the system is on.
+- **Allow control of constant zones** (`"constantZoneControl"`, default `true`). When off, HomeKit shows constant zones, but opening, closing and airflow changes there are ignored. Boost still closes them.
 
 ### Zone groups
 

@@ -8,6 +8,12 @@ const DEFAULT_NO_RESPONSE = 30; // seconds
 const addressInput = document.getElementById('ip-address');
 const noResponseInput = document.getElementById('no-response-after');
 const noResponseProblem = document.getElementById('no-response-problem');
+// On/off options: [setting, checkbox, default]
+const options = [
+    ['boostSwitch', document.getElementById('boost-switch'), false],
+    ['turnOnWithZone', document.getElementById('turn-on-with-zone'), true],
+    ['constantZoneControl', document.getElementById('constant-zone-control'), true]
+];
 const testButton = document.getElementById('test-connection');
 const status = document.getElementById('request-status');
 const groupsContainer = document.getElementById('zone-groups');
@@ -98,6 +104,11 @@ async function updateConfig() {
         ? `No Response after must be 0 to 300 whole seconds; until then ${DEFAULT_NO_RESPONSE} is used.` : '';
     if (seconds === undefined || seconds === DEFAULT_NO_RESPONSE) delete config.noResponseAfter;
     else config.noResponseAfter = seconds;
+
+    for (const [setting, checkbox, standard] of options) {
+        if (checkbox.checked === standard) delete config[setting];
+        else config[setting] = checkbox.checked;
+    }
 
     const zoneGroups = groups
         .map((group, index) => ({
@@ -239,6 +250,7 @@ async function loadConfig() {
         const pluginConfig = configs.find(config => config.platform === PLATFORM_NAME);
         addressInput.value = pluginConfig?.ipAddress || DEFAULT_ADDRESS;
         noResponseInput.value = pluginConfig?.noResponseAfter ?? DEFAULT_NO_RESPONSE;
+        for (const [setting, checkbox, standard] of options) checkbox.checked = pluginConfig?.[setting] ?? standard;
         groups = (Array.isArray(pluginConfig?.zoneGroups) ? pluginConfig.zoneGroups : []).map(group => ({
             name: typeof group?.name === 'string' ? group.name : '',
             primary: typeof group?.primary === 'string' ? group.primary : '',
@@ -280,6 +292,7 @@ async function testConnection() {
 
 addressInput.addEventListener('input', updateConfig);
 noResponseInput.addEventListener('input', updateConfig);
+for (const [, checkbox] of options) checkbox.addEventListener('change', updateConfig);
 testButton.addEventListener('click', testConnection);
 addGroupButton.addEventListener('click', () => {
     groups.push({ name: '', primary: '', members: [] });

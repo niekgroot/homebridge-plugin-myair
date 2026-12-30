@@ -182,8 +182,8 @@ class MyAirZoneAirflowFeedbackPlugin extends MyAirZoneAirflowPlugin {
     }
 }
 
-// The system: a System switch (on while the aircon is on) and a switch per mode
-// (on for the current mode).
+// The system: a System switch (on while the aircon is on), a switch per mode (on
+// for the current mode), the fan with a MyFan switch, and optionally Boost.
 class MyAirPlugin extends MyAirAccessory {
     constructor(platform, accessory, myAir) {
         const system = myAir.state.system;
@@ -223,7 +223,58 @@ class MyAirPlugin extends MyAirAccessory {
             return { mode, service };
         });
 
+        // The fan runs with the system: On only shows that, and the System switch
+        // controls it. In MyFan its speed is an estimate and cannot be set.
+        this.fanService = this.accessory.getServiceById(this.Service.Fan, 'system-fan')
+            || this.accessory.addService(this.Service.Fan, 'Fan', 'system-fan');
+        this.fanService.getCharacteristic(C.On)
+            .onGet(() => this.responding(() => this.myAir.getSystemState()))
+            .onSet(() => this.responding(() => { setImmediate(() => this.update()); }));
+        this.fanService.getCharacteristic(C.RotationSpeed)
+            .onGet(() => this.responding(() => this.myAir.getFanSpeed()))
+            .onSet(value => this.responding(() => this.myAir.setFanSpeed(value)));
+
+        this.fanAutoService = this.setUpSwitch('MyFan', 'system-fan-auto', true,
+            () => this.myAir.isFanAuto(), value => this.myAir.setFanAuto(value));
+
+        const showBoost = platform.config.boostSwitch === true;
+        this.boostService = this.setUpSwitch('Boost', 'system-boost', showBoost,
+            () => Boolean(this.myAir.boost),
+            value => value ? this.myAir.startBoost() : this.myAir.endBoost('turned off in HomeKit'));
+
+        // Boost is kept with the accessory, so that it still ends after a restart
+        this.myAir.on('Boost', () => {
+            this.accessory.context.boost = this.myAir.boost;
+            this.platform.api.updatePlatformAccessories([this.accessory]);
+        });
+        if (this.accessory.context.boost) {
+            this.myAir.resumeBoost(this.accessory.context.boost);
+            if (!showBoost) this.myAir.endBoost('its switch is off in the settings');
+        }
+
         this.startUpdating();
+        // The estimated fan speed follows the zones
+        this.myAir.on('Zone', () => this.updateFan());
+    }
+
+    // A switch that is there if `shown`; one from the cache is removed if not.
+    setUpSwitch(name, subtype, shown, get, set) {
+        const cached = this.accessory.getServiceById(this.Service.Switch, subtype);
+        if (!shown) {
+            if (cached) this.accessory.removeService(cached);
+            return undefined;
+        }
+        const service = cached || this.accessory.addService(this.Service.Switch, name, subtype);
+        service.getCharacteristic(this.Characteristic.On)
+            .onGet(() => this.responding(get))
+            .onSet(value => this.responding(() => set(value)));
+        return service;
+    }
+
+    updateFan() {
+        const C = this.Characteristic;
+        this.show(this.fanService, C.On, this.myAir.getSystemState(false));
+        this.show(this.fanService, C.RotationSpeed, this.myAir.getFanSpeed(false));
     }
 
     update() {
@@ -233,6 +284,9 @@ class MyAirPlugin extends MyAirAccessory {
         for (const { mode: serviceMode, service } of this.modeServices) {
             this.show(service, C.On, serviceMode === mode);
         }
+        this.updateFan();
+        this.show(this.fanAutoService, C.On, this.myAir.isFanAuto());
+        if (this.boostService) this.show(this.boostService, C.On, Boolean(this.myAir.boost));
     }
 }
 
