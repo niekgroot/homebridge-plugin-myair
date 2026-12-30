@@ -138,12 +138,12 @@ class MyAirZoneAirflowPlugin extends MyAirAccessory {
 
         this.service.getCharacteristic(C.On)
             .onGet(() => this.responding(() => this.myAir.getState(this.zone)))
-            .onSet(value => this.responding(() => this.myAir.setState(this.zone, value)));
+            .onSet(value => this.responding(() => this.setState(value)));
         // MyAir airflow is 5 to 100% in steps of 5 (0 = off in HomeKit)
         this.service.getCharacteristic(C.RotationSpeed)
             .setProps({ minValue: 0, maxValue: 100, minStep: 5 })
             .onGet(() => this.responding(() => this.myAir.getAirflow(this.zone)))
-            .onSet(value => this.responding(() => this.myAir.setAirflow(this.zone, value)));
+            .onSet(value => this.responding(() => this.setAirflow(value)));
 
         this.startUpdating();
     }
@@ -151,6 +151,33 @@ class MyAirZoneAirflowPlugin extends MyAirAccessory {
     update() {
         this.show(this.service, this.Characteristic.On, this.myAir.getState(this.zone, false));
         this.show(this.service, this.Characteristic.RotationSpeed, this.myAir.getAirflow(this.zone, false));
+    }
+
+    setState(value) {
+        this.myAir.setState(this.zone, value);
+    }
+
+    setAirflow(value) {
+        this.myAir.setAirflow(this.zone, value);
+    }
+}
+
+// The airflow of a zone with temperature control, as a fan next to its
+// thermostat. Feedback only: MyAir sets the airflow to reach the set temperature.
+// HomeKit requires a fan's On to be writable, so changes are accepted but not
+// sent, and HomeKit then shows the actual values again.
+class MyAirZoneAirflowFeedbackPlugin extends MyAirZoneAirflowPlugin {
+    setState(value) {
+        this.ignoreChange(value ? 'on' : 'off');
+    }
+
+    setAirflow(value) {
+        this.ignoreChange(`airflow ${value}%`);
+    }
+
+    ignoreChange(what) {
+        this.log.info(`Ignoring ${what} for the fan of zone ${this.myAir.zonestr(this.zone)}: it only shows the airflow, use the zone's thermostat`);
+        setImmediate(() => this.update());
     }
 }
 
@@ -211,5 +238,6 @@ class MyAirPlugin extends MyAirAccessory {
 module.exports = {
     MyAirPlugin,
     MyAirZoneThermostatPlugin,
-    MyAirZoneAirflowPlugin
+    MyAirZoneAirflowPlugin,
+    MyAirZoneAirflowFeedbackPlugin
 };

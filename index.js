@@ -1,5 +1,10 @@
 const { MyAir } = require('./MyAir.js');
-const { MyAirPlugin, MyAirZoneThermostatPlugin, MyAirZoneAirflowPlugin } = require('./platformAccessory.js');
+const {
+    MyAirPlugin,
+    MyAirZoneThermostatPlugin,
+    MyAirZoneAirflowPlugin,
+    MyAirZoneAirflowFeedbackPlugin
+} = require('./platformAccessory.js');
 
 const PLUGIN_NAME = 'homebridge-plugin-myair';
 const PLATFORM_NAME = 'MyAirHomebridgePlugin';
@@ -80,6 +85,8 @@ class MyAirHomebridgePlatform {
             if (this.myAir.isTemperatureZone(zone)) {
                 this.setUpAccessory(`MyAirZoneThermostat-${zone}`, 'Air Conditioning', zone,
                     accessory => new MyAirZoneThermostatPlugin(this, accessory, this.myAir, zone));
+                this.setUpAccessory(`MyAirZoneAirflowFeedback-${zone}`, 'Air Conditioning', zone,
+                    accessory => new MyAirZoneAirflowFeedbackPlugin(this, accessory, this.myAir, zone));
             } else {
                 this.setUpAccessory(`MyAirZoneAirflow-${zone}`, 'Air Conditioning', zone,
                     accessory => new MyAirZoneAirflowPlugin(this, accessory, this.myAir, zone));
