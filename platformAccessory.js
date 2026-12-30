@@ -62,11 +62,27 @@ class MyAirAccessory {
     }
 }
 
+// A zone's accessory information. MyAir has no serial number for a zone: its number
+// and name are shown, with the id of its temperature sensor for a thermostat. The
+// firmware is that of the control board, which drives the zones.
+function zoneInformation(myAir, zone, sensor = false) {
+    const { info, zones } = myAir.state.aircons['ac1'];
+    const sensorId = sensor && zones[zone].SensorUid;
+    const information = {
+        Model: `${myAir.state.system?.sysType ?? 'MyAir'}`,
+        SerialNumber: `Zone ${myAir.zonestr(zone)}${sensorId ? ` (sensor ${sensorId})` : ''}`
+    };
+    if (Number.isInteger(info.cbFWRevMajor) && Number.isInteger(info.cbFWRevMinor)) {
+        information.FirmwareRevision = `${info.cbFWRevMajor}.${info.cbFWRevMinor}`;
+    }
+    return information;
+}
+
 // A zone with temperature control, as a thermostat. `name` is only given for a
 // new accessory, here and below.
 class MyAirZoneThermostatPlugin extends MyAirAccessory {
     constructor(platform, accessory, myAir, zone, name) {
-        super(platform, accessory, myAir, zone, { Model: 'MyAir', SerialNumber: `Zone ${myAir.zonestr(zone)}` });
+        super(platform, accessory, myAir, zone, zoneInformation(myAir, zone, true));
         const C = this.Characteristic;
 
         this.service = this.accessory.getService(this.Service.Thermostat) || this.accessory.addService(this.Service.Thermostat);
@@ -146,7 +162,7 @@ class MyAirZoneThermostatPlugin extends MyAirAccessory {
 // A percentage zone, as a fan: On opens or closes it, Rotation Speed is its airflow.
 class MyAirZoneAirflowPlugin extends MyAirAccessory {
     constructor(platform, accessory, myAir, zone, name) {
-        super(platform, accessory, myAir, zone, { Model: 'MyAir', SerialNumber: `Zone ${myAir.zonestr(zone)}` });
+        super(platform, accessory, myAir, zone, zoneInformation(myAir, zone));
         const C = this.Characteristic;
 
         this.service = this.accessory.getService(this.Service.Fan) || this.accessory.addService(this.Service.Fan);
