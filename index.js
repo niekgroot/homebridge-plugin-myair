@@ -83,10 +83,11 @@ class MyAirHomebridgePlatform {
 
         for (const zone of Object.keys(this.myAir.state.aircons['ac1'].zones)) {
             if (this.myAir.isTemperatureZone(zone)) {
-                this.setUpAccessory(`MyAirZoneThermostat-${zone}`, 'Air Conditioning', zone,
-                    accessory => new MyAirZoneThermostatPlugin(this, accessory, this.myAir, zone));
-                this.setUpAccessory(`MyAirZoneAirflowFeedback-${zone}`, 'Air Conditioning', zone,
-                    accessory => new MyAirZoneAirflowFeedbackPlugin(this, accessory, this.myAir, zone));
+                // One accessory with a thermostat and a fan that shows the airflow
+                this.setUpAccessory(`MyAirZoneThermostat-${zone}`, 'Air Conditioning', zone, accessory => {
+                    new MyAirZoneThermostatPlugin(this, accessory, this.myAir, zone);
+                    new MyAirZoneAirflowFeedbackPlugin(this, accessory, this.myAir, zone);
+                });
             } else {
                 this.setUpAccessory(`MyAirZoneAirflow-${zone}`, 'Air Conditioning', zone,
                     accessory => new MyAirZoneAirflowPlugin(this, accessory, this.myAir, zone));

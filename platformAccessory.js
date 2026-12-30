@@ -60,6 +60,7 @@ class MyAirZoneThermostatPlugin extends MyAirAccessory {
 
         this.service = this.accessory.getService(this.Service.Thermostat) || this.accessory.addService(this.Service.Thermostat);
         this.service.setCharacteristic(C.Name, 'Thermostat');
+        this.service.setPrimaryService(); // the accessory also has the airflow fan
 
         this.service.getCharacteristic(C.CurrentHeatingCoolingState)
             .onGet(() => this.responding(() => this.heatingCoolingState(true)));
@@ -162,8 +163,8 @@ class MyAirZoneAirflowPlugin extends MyAirAccessory {
     }
 }
 
-// The airflow of a zone with temperature control, as a fan next to its
-// thermostat. Feedback only: MyAir sets the airflow to reach the set temperature.
+// The airflow of a zone with temperature control, as a fan in the
+// thermostat's accessory. Feedback only: MyAir sets the airflow to reach the set temperature.
 // HomeKit requires a fan's On to be writable, so changes are accepted but not
 // sent, and HomeKit then shows the actual values again.
 class MyAirZoneAirflowFeedbackPlugin extends MyAirZoneAirflowPlugin {
