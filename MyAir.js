@@ -51,6 +51,7 @@ class MyAir extends EventEmitter {
         this.zoneGroups = [];           // [{ name, primary, members }], see setZoneGroups
         this.groupTargets = {};         // member zone id -> what it was last set to follow, see syncZoneGroups
         this.syncingGroups = false;
+        this.speedSet = false;          // the last fan change was a speed, see setFanState
         this.boost;                     // while Boost is on: { fan, closed }, what to go back to, see startBoost
 
         // Events for the accessories, which read the values they show with the
@@ -634,7 +635,11 @@ class MyAir extends EventEmitter {
         if (modeChanged) report(['info', 'mode'], aircon.info.mode, `mode ${aircon.info.mode}`);
         const fanChanged = aircon.info.fan !== previous.info.fan;
         if (fanChanged) report(['info', 'fan'], aircon.info.fan, `fan ${aircon.info.fan}`);
-        if (stateChanged || modeChanged || fanChanged) this.emit('System');
+        const autoModeChanged = aircon.info.myAutoModeCurrentSetMode !== previous.info.myAutoModeCurrentSetMode;
+        if (autoModeChanged && aircon.info.mode === 'myauto') {
+            this.log.info(`MyAir reports MyAuto changed to ${aircon.info.myAutoModeCurrentSetMode}`);
+        }
+        if (stateChanged || modeChanged || fanChanged || autoModeChanged) this.emit('System');
 
         for (const zone in aircon.zones) {
             const now = aircon.zones[zone];
@@ -715,6 +720,12 @@ class MyAir extends EventEmitter {
         return this.getView().info.mode;
     }
 
+    // What the system is doing: its mode, or in MyAuto the one MyAuto has chosen.
+    getActiveMode() {
+        const { mode, myAutoModeCurrentSetMode } = this.getView().info;
+        return mode === 'myauto' ? myAutoModeCurrentSetMode : mode;
+    }
+
     setSystemMode(mode) {
         const modes = ['heat', 'cool', 'dry', 'myauto'];
         if (!modes.includes(mode)) {
@@ -766,25 +777,28 @@ class MyAir extends EventEmitter {
     // The fan runs with the system, so turning it on or off does that to the
     // system. HomeKit also sends On with a speed: only a change is passed on.
     setFanState(on) {
+        // A speed not sent yet was only passed while sliding to 0
+        if (!on && this.speedSet) delete this.pendingChanges.ac1?.info?.fan;
+        this.speedSet = false;
         if (Boolean(on) !== this.getSystemState(false)) this.setSystemState(on);
     }
 
-    // Set the fan to low, medium or high; 0 turns the system off. Other speeds are
-    // ignored in MyFan, which sets the speed itself.
+    // Set the fan to low, medium or high, which also ends MyFan; 0 turns the
+    // system off. HomeKit may send the speed it shows again, e.g. when the slider is
+    // touched: in MyFan that is the estimate, and not a choice of speed.
     setFanSpeed(speed) {
         setImmediate(() => this.emit('System')); // shows the speed of the band, or the actual one again
         if (!(Number(speed) > 0)) {
             this.setFanState(false);
             return;
         }
-        if (this.isFanAuto()) {
-            this.log.info(`Ignoring fan speed ${speed}%: MyFan sets the fan speed; turn MyFan off first`);
-            return;
-        }
+        const auto = this.isFanAuto();
+        if (auto && Number(speed) === this.getFanSpeed(false)) return;
 
         const fan = this.fanForSpeed(Number(speed));
         if (fan === this.getView().info.fan) return;
-        this.log.info(`Setting fan ${fan} (${speed}%)`);
+        this.log.info(`Setting fan ${fan} (${speed}%)${auto ? ', which turns MyFan off' : ''}`);
+        this.speedSet = true;
         this.queueChanges({ ac1: { info: { fan } } });
     }
 
@@ -794,6 +808,7 @@ class MyAir extends EventEmitter {
 
         const auto = this.state.aircons['ac1'].info.aaAutoFanModeEnabled ? 'autoAA' : 'auto';
         const fan = on ? auto : this.fanForSpeed(this.estimateFanSpeed());
+        this.speedSet = false;
         this.log.info(`Turning MyFan ${on ? 'on' : 'off'} (fan ${fan})`);
         this.queueChanges({ ac1: { info: { fan } } });
         this.emit('System');
@@ -803,8 +818,8 @@ class MyAir extends EventEmitter {
     // from their set temperature. While cooling or heating only the side still to
     // go counts: a zone that is past its set temperature is there.
     zonesAwayFromTarget() {
-        const { info, zones } = this.getView();
-        const mode = info.mode === 'myauto' ? info.myAutoModeCurrentSetMode : info.mode;
+        const { zones } = this.getView();
+        const mode = this.getActiveMode();
         return Object.keys(zones).filter(zone => {
             const measured = Number(zones[zone].measuredTemp);
             const target = Number(zones[zone].setTemp);

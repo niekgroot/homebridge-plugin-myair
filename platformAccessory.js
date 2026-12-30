@@ -101,13 +101,13 @@ class MyAirZoneThermostatPlugin extends MyAirAccessory {
         this.startUpdating();
     }
 
-    // The zone's heating/cooling state: off while it is not on, else the system
-    // mode. HomeKit's current state has no auto, so every mode is shown as heat
-    // or cool: dry as cool, MyAuto as heat.
+    // The zone's heating/cooling state: off while it is not on, else what the
+    // system is doing. In MyAuto that is the mode MyAuto has chosen. HomeKit has
+    // no dry, which is shown as cool.
     heatingCoolingState(poll = false) {
         const { OFF, HEAT, COOL } = this.Characteristic.CurrentHeatingCoolingState;
         if (!this.myAir.getState(this.zone, poll)) return OFF;
-        return { heat: HEAT, cool: COOL, dry: COOL, myauto: HEAT }[this.myAir.getSystemMode(false)] ?? HEAT;
+        return { heat: HEAT, cool: COOL, dry: COOL }[this.myAir.getActiveMode()] ?? HEAT;
     }
 
     measuredTemp(poll = false) {
@@ -242,8 +242,8 @@ class MyAirPlugin extends MyAirAccessory {
         });
 
         // The fan runs with the system: turning it on or off, or its speed to 0,
-        // does that to the system. In MyFan its speed is an estimate and cannot
-        // be set.
+        // does that to the system. In MyFan its speed is an estimate; setting one
+        // ends MyFan.
         this.fanService = this.accessory.getServiceById(this.Service.Fan, 'system-fan')
             || this.accessory.addService(this.Service.Fan, 'Fan', 'system-fan');
         this.nameService(this.fanService, 'Fan');
