@@ -227,6 +227,7 @@ class MyAirPlugin extends MyAirAccessory {
         // controls it. In MyFan its speed is an estimate and cannot be set.
         this.fanService = this.accessory.getServiceById(this.Service.Fan, 'system-fan')
             || this.accessory.addService(this.Service.Fan, 'Fan', 'system-fan');
+        this.nameService(this.fanService, 'Fan');
         this.fanService.getCharacteristic(C.On)
             .onGet(() => this.responding(() => this.myAir.getSystemState()))
             .onSet(() => this.responding(() => { setImmediate(() => this.update()); }));
@@ -257,6 +258,15 @@ class MyAirPlugin extends MyAirAccessory {
         this.myAir.on('Zone', () => this.updateFan());
     }
 
+    // The Home app shows a service without a configured name under the name of the
+    // accessory's first one, System. A name the user gave it is kept.
+    nameService(service, name) {
+        const { ConfiguredName } = this.Characteristic;
+        if (service.testCharacteristic(ConfiguredName)) return;
+        service.addCharacteristic(ConfiguredName);
+        service.updateCharacteristic(ConfiguredName, name);
+    }
+
     // A switch that is there if `shown`; one from the cache is removed if not.
     setUpSwitch(name, subtype, shown, get, set) {
         const cached = this.accessory.getServiceById(this.Service.Switch, subtype);
@@ -265,6 +275,7 @@ class MyAirPlugin extends MyAirAccessory {
             return undefined;
         }
         const service = cached || this.accessory.addService(this.Service.Switch, name, subtype);
+        this.nameService(service, name);
         service.getCharacteristic(this.Characteristic.On)
             .onGet(() => this.responding(get))
             .onSet(value => this.responding(() => set(value)));
