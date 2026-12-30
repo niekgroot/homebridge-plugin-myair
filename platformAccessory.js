@@ -21,6 +21,16 @@ class MyAirAccessory {
         }
     }
 
+    // The name the Home app starts with for a service. One that has a name, which
+    // the user may have changed, keeps it. Services of accessories from before
+    // these names are left alone, except for ones added to them later.
+    nameService(service, name) {
+        const { ConfiguredName } = this.Characteristic;
+        if (service.testCharacteristic(ConfiguredName)) return;
+        service.addCharacteristic(ConfiguredName);
+        service.updateCharacteristic(ConfiguredName, name);
+    }
+
     // Show the current values now, and again on system changes and on changes
     // to this accessory's zone.
     startUpdating() {
@@ -52,14 +62,16 @@ class MyAirAccessory {
     }
 }
 
-// A zone with temperature control, as a thermostat.
+// A zone with temperature control, as a thermostat. `name` is only given for a
+// new accessory, here and below.
 class MyAirZoneThermostatPlugin extends MyAirAccessory {
-    constructor(platform, accessory, myAir, zone) {
+    constructor(platform, accessory, myAir, zone, name) {
         super(platform, accessory, myAir, zone, { Model: 'MyAir', SerialNumber: `Zone ${myAir.zonestr(zone)}` });
         const C = this.Characteristic;
 
         this.service = this.accessory.getService(this.Service.Thermostat) || this.accessory.addService(this.Service.Thermostat);
         this.service.setCharacteristic(C.Name, 'Thermostat');
+        if (name) this.nameService(this.service, name);
         this.service.setPrimaryService(); // the accessory also has the airflow fan
 
         this.service.getCharacteristic(C.CurrentHeatingCoolingState)
@@ -130,12 +142,13 @@ class MyAirZoneThermostatPlugin extends MyAirAccessory {
 
 // A percentage zone, as a fan: On opens or closes it, Rotation Speed is its airflow.
 class MyAirZoneAirflowPlugin extends MyAirAccessory {
-    constructor(platform, accessory, myAir, zone) {
+    constructor(platform, accessory, myAir, zone, name) {
         super(platform, accessory, myAir, zone, { Model: 'MyAir', SerialNumber: `Zone ${myAir.zonestr(zone)}` });
         const C = this.Characteristic;
 
         this.service = this.accessory.getService(this.Service.Fan) || this.accessory.addService(this.Service.Fan);
         this.service.setCharacteristic(C.Name, 'Airflow');
+        if (name) this.nameService(this.service, name);
 
         this.service.getCharacteristic(C.On)
             .onGet(() => this.responding(() => this.myAir.getState(this.zone)))
@@ -185,7 +198,7 @@ class MyAirZoneAirflowFeedbackPlugin extends MyAirZoneAirflowPlugin {
 // The system: a System switch (on while the aircon is on), a switch per mode (on
 // for the current mode), the fan with a MyFan switch, and optionally Boost.
 class MyAirPlugin extends MyAirAccessory {
-    constructor(platform, accessory, myAir) {
+    constructor(platform, accessory, myAir, name) {
         const system = myAir.state.system;
         super(platform, accessory, myAir, undefined, {
             Model: `${system.sysType}`,
@@ -197,6 +210,7 @@ class MyAirPlugin extends MyAirAccessory {
         // A name set in HomeKit is kept
         this.service = this.accessory.getService(this.Service.Switch) || this.accessory.addService(this.Service.Switch);
         this.service.setCharacteristic(C.Name, 'System');
+        if (name) this.nameService(this.service, 'System');
         this.service.getCharacteristic(C.On)
             .onGet(() => this.responding(() => this.myAir.getSystemState()))
             .onSet(value => this.responding(() => this.myAir.setSystemState(value)));
@@ -206,10 +220,11 @@ class MyAirPlugin extends MyAirAccessory {
             ['cool', 'Cool'],
             ['dry', 'Dry'],
             ['myauto', 'MyAuto']
-        ].map(([mode, name]) => {
+        ].map(([mode, modeName]) => {
             const subtype = `system-mode-${mode}`;
             const service = this.accessory.getServiceById(this.Service.Switch, subtype)
-                || this.accessory.addService(this.Service.Switch, name, subtype);
+                || this.accessory.addService(this.Service.Switch, modeName, subtype);
+            if (name) this.nameService(service, modeName);
             service.getCharacteristic(C.On)
                 .onGet(() => this.responding(() => this.myAir.getSystemMode() === mode))
                 .onSet(value => this.responding(() => {
@@ -257,15 +272,6 @@ class MyAirPlugin extends MyAirAccessory {
         this.startUpdating();
         // The estimated fan speed follows the zones
         this.myAir.on('Zone', () => this.updateFan());
-    }
-
-    // The Home app shows a service without a configured name under the name of the
-    // accessory's first one, System. A name the user gave it is kept.
-    nameService(service, name) {
-        const { ConfiguredName } = this.Characteristic;
-        if (service.testCharacteristic(ConfiguredName)) return;
-        service.addCharacteristic(ConfiguredName);
-        service.updateCharacteristic(ConfiguredName, name);
     }
 
     // A switch that is there if `shown`; one from the cache is removed if not.

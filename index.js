@@ -83,24 +83,38 @@ class MyAirHomebridgePlatform {
         this.log.info('Discovering accessories');
 
         this.setUpAccessory('MyAir', 'Air Conditioning System', undefined,
-            accessory => new MyAirPlugin(this, accessory, this.myAir));
+            (accessory, name) => new MyAirPlugin(this, accessory, this.myAir, name));
 
         for (const zone of Object.keys(this.myAir.state.aircons['ac1'].zones)) {
+            const zoneName = this.zoneName(zone);
+            const airConditioning = `${zoneName} Air Conditioning`;
             if (this.myAir.isTemperatureZone(zone)) {
                 // One accessory with a thermostat and a fan that shows the airflow
-                this.setUpAccessory(`MyAirZoneThermostat-${zone}`, 'Air Conditioning', zone, accessory => {
-                    new MyAirZoneThermostatPlugin(this, accessory, this.myAir, zone);
-                    new MyAirZoneAirflowFeedbackPlugin(this, accessory, this.myAir, zone);
+                this.setUpAccessory(`MyAirZoneThermostat-${zone}`, airConditioning, zone, (accessory, name) => {
+                    new MyAirZoneThermostatPlugin(this, accessory, this.myAir, zone, name);
+                    new MyAirZoneAirflowFeedbackPlugin(this, accessory, this.myAir, zone, name && `${zoneName} Airflow`);
                 });
             } else {
-                this.setUpAccessory(`MyAirZoneAirflow-${zone}`, 'Air Conditioning', zone,
-                    accessory => new MyAirZoneAirflowPlugin(this, accessory, this.myAir, zone));
+                this.setUpAccessory(`MyAirZoneAirflow-${zone}`, airConditioning, zone,
+                    (accessory, name) => new MyAirZoneAirflowPlugin(this, accessory, this.myAir, zone, name));
             }
         }
     }
 
+    // A zone's MyAir name for use in HomeKit, which only takes letters, digits,
+    // spaces and some punctuation, and a letter or digit first and last.
+    zoneName(zone) {
+        const name = String(this.myAir.state.aircons['ac1'].zones[zone].name ?? '')
+            .replace(/[^\p{L}\p{N} ’'.,-]+/gu, ' ')
+            .replace(/\s+/g, ' ')
+            .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+        return name || `Zone ${this.myAir.zoneNumber(zone)}`;
+    }
+
     // Set up the accessory with this id: the cached one, or a new one that is
-    // then registered with Homebridge.
+    // then registered with Homebridge. HomeKit knows an accessory by this id, so it
+    // must never change. Only a new one gets the name: the user may have renamed a
+    // cached one.
     setUpAccessory(uniqueId, displayName, zone, create) {
         const uuid = this.api.hap.uuid.generate(uniqueId);
         const forZone = zone ? ` for zone ${this.myAir.zonestr(zone)}` : '';
@@ -115,7 +129,7 @@ class MyAirHomebridgePlatform {
         this.log.info(`Adding new accessory: ${displayName}${forZone}`);
         const accessory = new this.api.platformAccessory(displayName, uuid);
         accessory.context.displayName = displayName;
-        create(accessory);
+        create(accessory, displayName);
         this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
     }
 }
