@@ -24,7 +24,7 @@ From left to right: a zone shown as a thermostat in its room, the thermostat con
 
 Add **MyAirHomebridgePlugin** as a platform in Homebridge. Set the **MyAir IP address or hostname** in the Homebridge Config UI for this platform. The plugin connects to the MyAir API on port `2025`; the default is `172.16.3.30`. A stable address for the touchscreen is recommended.
 
-The custom UI sets the address and [zone groups](#zone-groups); save them with the settings window's Save button, then restart Homebridge for the running plugin to use them. **Test** reads `/getSystemData` from the address in the field (read-only) and shows OK with the number of zones, or the error. The custom UI tests the address when it opens.
+The custom UI sets the address, [zone groups](#zone-groups) and, under **Advanced**, how long MyAir may go without answering before HomeKit shows No Response; save them with the settings window's Save button, then restart Homebridge for the running plugin to use them. **Test** reads `/getSystemData` from the address in the field (read-only) and shows OK with the number of zones, or the error. The custom UI tests the address when it opens.
 
 <p>
   <img src="docs/plugin-configuration.png" alt="The plugin's settings in Homebridge: the MyAir address with a successful connection test, and a zone group in which the Kitchen follows the Living zone" width="400">
@@ -77,7 +77,7 @@ Accessories show the current values from startup, and are updated whenever a sta
 
 The status is read at startup and every 15 seconds in the background. When HomeKit requests values (e.g. when the Home app is opened) and before sending changes, it is read at most once every 3 seconds, and once 15 seconds after each send.
 
-A read that fails is retried after 3 seconds, and HomeKit keeps showing the last values. When MyAir has not answered for 30 seconds (`"noResponseAfter"`: `0` to `300`, in the plugin's settings), HomeKit shows **No Response**, and changes made in HomeKit are refused, until MyAir answers again. The same goes for a MyAir that does not answer when Homebridge starts; changes are then refused from the start.
+A read that fails is retried after 3 seconds, and HomeKit keeps showing the last values. When MyAir has not answered for 30 seconds (`"noResponseAfter"`: `0` to `300`, in the plugin's settings under **Advanced**), HomeKit shows **No Response**, and changes made in HomeKit are refused, until MyAir answers again. The same goes for a MyAir that does not answer when Homebridge starts; changes are then refused from the start.
 
 ### API
 

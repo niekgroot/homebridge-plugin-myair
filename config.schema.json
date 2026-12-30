@@ -46,5 +46,17 @@
       }
     },
     "required": ["ipAddress"]
-  }
+  },
+  "layout": [
+    "ipAddress",
+    "zoneGroups",
+    {
+      "type": "fieldset",
+      "title": "Advanced",
+      "expandable": true,
+      "items": [
+        "noResponseAfter"
+      ]
+    }
+  ]
 }

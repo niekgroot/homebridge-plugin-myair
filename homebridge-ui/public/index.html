@@ -16,13 +16,6 @@
     <div class="mt-2" id="request-status" role="status" aria-live="polite"></div>
   </div>
 
-  <div class="mb-3">
-    <label class="form-label" for="no-response-after">No Response after not answering for (seconds)</label>
-    <input class="form-control" id="no-response-after" type="number" min="0" max="300" step="1" placeholder="30">
-    <div class="note mt-1">Until then, HomeKit shows MyAir as it was. 0: at once.</div>
-    <div class="note text-warning" id="no-response-problem"></div>
-  </div>
-
   <h4 class="mt-4">Zone groups</h4>
   <p class="note">
     The member zones of a group follow its primary zone: whenever the primary zone changes, the plugin sets them open
@@ -35,5 +28,17 @@
   <div class="mb-3">
     <button class="btn btn-outline-primary" id="add-group" type="button">Add group</button>
   </div>
+
+  <details class="mb-2">
+    <summary>Advanced</summary>
+    <div class="row mt-2">
+      <div class="mb-2 col-sm-4">
+        <label class="form-label" for="no-response-after">No Response after not answering for (seconds)</label>
+        <input class="form-control" id="no-response-after" type="number" min="0" max="300" step="1" placeholder="30">
+        <div class="note mt-1">Until then, HomeKit shows MyAir as it was. 0: at once.</div>
+      </div>
+    </div>
+  </details>
+  <div class="note text-warning mb-2" id="no-response-problem"></div>
 </div>
 <script src="app.js"></script>

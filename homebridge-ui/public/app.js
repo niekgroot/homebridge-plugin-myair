@@ -95,7 +95,7 @@ async function updateConfig() {
 
     const seconds = noResponseAfter();
     noResponseProblem.textContent = seconds === undefined
-        ? `Enter 0 to 300 whole seconds; until then ${DEFAULT_NO_RESPONSE} is used.` : '';
+        ? `No Response after must be 0 to 300 whole seconds; until then ${DEFAULT_NO_RESPONSE} is used.` : '';
     if (seconds === undefined || seconds === DEFAULT_NO_RESPONSE) delete config.noResponseAfter;
     else config.noResponseAfter = seconds;
 
