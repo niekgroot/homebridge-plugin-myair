@@ -223,14 +223,15 @@ class MyAirPlugin extends MyAirAccessory {
             return { mode, service };
         });
 
-        // The fan runs with the system: On only shows that, and the System switch
-        // controls it. In MyFan its speed is an estimate and cannot be set.
+        // The fan runs with the system: turning it on or off, or its speed to 0,
+        // does that to the system. In MyFan its speed is an estimate and cannot
+        // be set.
         this.fanService = this.accessory.getServiceById(this.Service.Fan, 'system-fan')
             || this.accessory.addService(this.Service.Fan, 'Fan', 'system-fan');
         this.nameService(this.fanService, 'Fan');
         this.fanService.getCharacteristic(C.On)
             .onGet(() => this.responding(() => this.myAir.getSystemState()))
-            .onSet(() => this.responding(() => { setImmediate(() => this.update()); }));
+            .onSet(value => this.responding(() => this.myAir.setFanState(value)));
         this.fanService.getCharacteristic(C.RotationSpeed)
             .onGet(() => this.responding(() => this.myAir.getFanSpeed()))
             .onSet(value => this.responding(() => this.myAir.setFanSpeed(value)));

@@ -763,15 +763,24 @@ class MyAir extends EventEmitter {
         return Object.keys(FAN_SPEEDS).find(fan => speed <= FAN_SPEEDS[fan]) ?? 'high';
     }
 
-    // Set the fan to low, medium or high. Ignored in MyFan, which sets it itself;
-    // 0 is ignored too, as the fan runs while the system is on.
+    // The fan runs with the system, so turning it on or off does that to the
+    // system. HomeKit also sends On with a speed: only a change is passed on.
+    setFanState(on) {
+        if (Boolean(on) !== this.getSystemState(false)) this.setSystemState(on);
+    }
+
+    // Set the fan to low, medium or high; 0 turns the system off. Other speeds are
+    // ignored in MyFan, which sets the speed itself.
     setFanSpeed(speed) {
         setImmediate(() => this.emit('System')); // shows the speed of the band, or the actual one again
+        if (!(Number(speed) > 0)) {
+            this.setFanState(false);
+            return;
+        }
         if (this.isFanAuto()) {
             this.log.info(`Ignoring fan speed ${speed}%: MyFan sets the fan speed; turn MyFan off first`);
             return;
         }
-        if (!(Number(speed) > 0)) return;
 
         const fan = this.fanForSpeed(Number(speed));
         if (fan === this.getView().info.fan) return;
