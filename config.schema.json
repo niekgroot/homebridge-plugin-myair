@@ -26,6 +26,12 @@
         "default": false,
         "description": "Sets the fan to high and closes the constant zones, until the open zones are within 1°C of their set temperature."
       },
+      "showZoneAirflow": {
+        "title": "Show the airflow of temperature-controlled zones",
+        "type": "boolean",
+        "default": true,
+        "description": "Adds a fan for each of these zones that only shows its airflow. When off, these fans are removed from HomeKit."
+      },
       "turnOnWithZone": {
         "title": "Turn the system on when a zone is turned on",
         "type": "boolean",
@@ -67,6 +73,7 @@
   "layout": [
     "ipAddress",
     "boostSwitch",
+    "showZoneAirflow",
     "turnOnWithZone",
     "constantZoneControl",
     "zoneGroups",

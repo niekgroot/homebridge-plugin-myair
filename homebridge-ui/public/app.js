@@ -11,6 +11,7 @@ const noResponseProblem = document.getElementById('no-response-problem');
 // On/off options: [setting, checkbox, default]
 const options = [
     ['boostSwitch', document.getElementById('boost-switch'), false],
+    ['showZoneAirflow', document.getElementById('show-zone-airflow'), true],
     ['turnOnWithZone', document.getElementById('turn-on-with-zone'), true],
     ['constantZoneControl', document.getElementById('constant-zone-control'), true]
 ];

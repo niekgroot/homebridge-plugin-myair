@@ -24,6 +24,12 @@
       within 1°C of its set temperature. Then the fan and those zones go back to what they were.</div>
   </div>
   <div class="form-check mb-2">
+    <input class="form-check-input" id="show-zone-airflow" type="checkbox">
+    <label class="form-check-label" for="show-zone-airflow">Show the airflow of temperature-controlled zones</label>
+    <div class="note">Adds a fan for each of these zones that only shows its airflow. When off, these fans are removed from HomeKit, with
+      their rooms and automations.</div>
+  </div>
+  <div class="form-check mb-2">
     <input class="form-check-input" id="turn-on-with-zone" type="checkbox">
     <label class="form-check-label" for="turn-on-with-zone">Turn the system on when a zone is turned on</label>
     <div class="note">When off, a zone turned on while the system is off is opened, and shown as on once the system is on. Turning

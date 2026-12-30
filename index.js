@@ -94,8 +94,13 @@ class MyAirHomebridgePlatform {
                 // set temperature.
                 this.setUpAccessory(`MyAirZoneThermostat-${zone}`, airConditioning, zone,
                     (accessory, name) => new MyAirZoneThermostatPlugin(this, accessory, this.myAir, zone, name));
-                this.setUpAccessory(`MyAirZoneAirflowFeedback-${zone}`, `${zoneName} Airflow`, zone,
-                    (accessory, name) => new MyAirZoneAirflowFeedbackPlugin(this, accessory, this.myAir, zone, name));
+                const airflowId = `MyAirZoneAirflowFeedback-${zone}`;
+                if (this.config.showZoneAirflow !== false) {
+                    this.setUpAccessory(airflowId, `${zoneName} Airflow`, zone,
+                        (accessory, name) => new MyAirZoneAirflowFeedbackPlugin(this, accessory, this.myAir, zone, name));
+                } else {
+                    this.removeAccessory(airflowId);
+                }
             } else {
                 this.setUpAccessory(`MyAirZoneAirflow-${zone}`, airConditioning, zone,
                     (accessory, name) => new MyAirZoneAirflowPlugin(this, accessory, this.myAir, zone, name));
@@ -111,6 +116,17 @@ class MyAirHomebridgePlatform {
             .replace(/\s+/g, ' ')
             .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
         return name || `Zone ${this.myAir.zoneNumber(zone)}`;
+    }
+
+    // Remove the accessory with this id, if there is one, from Homebridge and HomeKit.
+    removeAccessory(uniqueId) {
+        const uuid = this.api.hap.uuid.generate(uniqueId);
+        const cached = this.accessories.find(accessory => accessory.UUID === uuid);
+        if (!cached) return;
+
+        this.log.info(`Removing accessory: ${cached.displayName}`);
+        this.accessories = this.accessories.filter(accessory => accessory !== cached);
+        this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [cached]);
     }
 
     // Set up the accessory with this id: the cached one, or a new one that is
