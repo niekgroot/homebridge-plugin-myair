@@ -16,10 +16,10 @@ With it, you can control your MyAir air conditioning from the Apple Home app, Si
 <p>
   <img src="docs/home-app-1.png" alt="A room in the Home app showing a MyAir zone as a thermostat" width="250">
   <img src="docs/home-app-2.png" alt="Thermostat control for a zone, with current and target temperature" width="250">
-  <img src="docs/home-app-3.png" alt="The MyAir system accessory with its on/off and mode switches" width="250">
+  <img src="docs/home-app-3.png" alt="The MyAir system accessory in the Home app, shown as separate tiles: the fan, and the Boost, mode, MyFan and System switches" width="250">
 </p>
 
-From left to right: a zone shown as a thermostat in its room, the thermostat control of a zone, and the system accessory with its on/off and mode switches.
+From left to right: a zone shown as a thermostat in its room, the thermostat control of a zone, and the system accessory shown as separate tiles: its fan, and the System, mode, MyFan and Boost switches.
 
 ### Configuration
 
